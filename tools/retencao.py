@@ -17,9 +17,10 @@ import os
 import shutil
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from pmz3d.config import ARQ_META, ARQ_PROF  # noqa: E402
+
 ARQ_MARCA = "transferida.txt"
-ARQ_META = "metadata.json"
-ARQ_PROF = "profundidade_uint16.bin"
 
 
 def passagens(raiz):

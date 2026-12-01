@@ -19,6 +19,7 @@ Para o contexto científico e os requisitos, veja o documento de ideia (`ideia.m
 - [Formato dos dados](#formato-dos-dados)
 - [Ferramentas de dados](#ferramentas-de-dados)
 - [Testes](#testes)
+- [Como contribuir](#como-contribuir)
 - [Desempenho medido](#desempenho-medido)
 - [Limitações conhecidas](#limitações-conhecidas)
 
@@ -45,22 +46,46 @@ A câmera roda num processo próprio. Isso é necessário porque o SDK segura o 
 ## Estrutura do repositório
 
 ```
-server.py                  servidor HTTP, câmera, gatilho, gravação e manifesto
-index.html                 página de visualização e controle (servida pelo servidor)
+server.py                  ponto de entrada: monta os componentes e sobe o servidor HTTP
+index.html                 página (estrutura); CSS e JavaScript ficam em static/
+static/
+  app.css                  estilos da página
+  js/                      scripts da página, em ordem de dependência:
+    estado.js              helpers, estado da câmera, sessões e ações de gravação
+    vista.js               orientação, média temporal, referência e medição por toque
+    calibracao.js          calibração com objeto (área, resultado, comparação)
+    nuvem.js               nuvem de pontos 3D
+    main.js                arraste da nuvem e inicialização
+pmz3d/                     pacote com a lógica do sistema
+  config.py                constantes e caminhos (todo valor ajustável está aqui)
+  quadro.py                formato da mensagem de um quadro
+  imagem.py                orientação, média, medição de ponto e cores
+  camera_proc.py           processo dono da câmera (captura e envio dos quadros)
+  gatilho.py               máquina de estados: início, modo e fim de cada passagem
+  gravador.py              escrita em disco: fila, arquivos e manifesto
+  compactacao.py           compressão das passagens fechadas, com verificação
+  manifesto.py             metadados da passagem e listagem das sessões
+  calibracao.py            análise de calibração com objeto de tamanho conhecido
+  camera.py                fachada: junta os módulos e expõe a API
+  rotas.py                 rotas HTTP (página, API JSON, arquivos)
 deploy/
   iniciar.sh               mantém o servidor no ar (reinicia se sair); usado pelo cron
   provisionar.sh           prepara um Raspberry Pi recém-formatado
 tools/
   passagens.py             lista passagens, gera índice CSV, nuvens e PNG por quadro
   retencao.py              situação do disco e limpeza segura (só passagens transferidas)
-  calibra_objeto.py        calibração com objeto de tamanho conhecido
+  calibra_objeto.py        calibração pela linha de comando
 tests/
-  test_gatilho.py          máquina de estados, modos, validade, compactação, manifesto
+  test_gatilho.py          gatilho, modos, validade, compactação, codificação e manifesto
   test_calibra.py          análise de calibração em cenas sintéticas
 dados/
   pesagens_modelo.csv      formato do arquivo de pesagens da balança
 ideia.md                   documento de ideia do projeto
 ```
+
+**Implantação no Pi:** copie `server.py`, `index.html`, `pmz3d/` e `static/` para `~/pmz3d/` (por exemplo, `scp -r pmz3d static server.py index.html pi@IP:~/pmz3d/`). O `deploy/iniciar.sh` não muda.
+
+**Ferramentas:** `tools/passagens.py` e `tools/calibra_objeto.py` precisam de numpy. Rode-as com um Python que o tenha, como `/usr/bin/python3` no Pi ou no PC.
 
 ## Instalação
 
@@ -175,7 +200,7 @@ Depois que a passagem fecha, a thread de compactação gera `*.gz` (gzip nível 
 O manifesto tem estes blocos (formato da seção 8.5 do documento de ideia):
 
 - `evento`: `epc` (vazio), `id_animal` (`UNKNOWN`), `origem_gatilho` (`MANUAL`, `FOTO` ou `GATILHO_PRESENCA`), `inicio`, `fim` (ISO 8601 com fuso);
-- `captura`: quadros salvos, perdidos (fila cheia), descartados por taxa (modo PARADO), fps efetivo, erro;
+- `captura`: quadros salvos, perdidos (fila cheia), descartados por taxa (modo PARADO), fps gravado (quadros por duração, não a taxa da câmera), erro;
 - `movimento`: modos com instantes, parâmetros usados e marcação de provisório;
 - `sensor`: alcance, forma, arquivos e compactação;
 - `calibracao`: campo de visão aproximado e marcação de intrínsecas não calibradas;
@@ -228,9 +253,25 @@ Rodam na VM, sem câmera (a câmera e o OpenCV são substituídos por dublês):
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-Os 26 testes cobrem: abertura e fechamento da passagem com pré-registro, presença curta, bloqueio pela gravação manual, passagens separadas, modo PARADO e volta ao movimento, ruído que não cria movimento falso, validade do animal inteiro, compactação com verificação, orientação, validação de parâmetros e a análise de calibração.
+Os 32 testes cobrem: abertura e fechamento da passagem com pré-registro, presença curta, bloqueio pela gravação manual, passagens separadas, modo PARADO e volta ao movimento, ruído que não cria movimento falso, validade do animal inteiro, compactação com verificação, orientação, validação de parâmetros e a análise de calibração.
 
 Com a câmera, os testes de desempenho e de gravação foram feitos à mão no Pi; os resultados estão em [Desempenho medido](#desempenho-medido).
+
+## Como contribuir
+
+Antes de mudar código:
+
+1. **Constantes em `pmz3d/config.py`.** Nenhum valor de comportamento deve estar espalhado pelos módulos. Valores provisórios estão marcados como tal.
+2. **Um módulo, uma responsabilidade.** O disco fica em `gravador.py`, a decisão de passagem em `gatilho.py`, o hardware em `camera_proc.py`. `camera.py` só junta as peças.
+3. **Locks.** Um `threading.Lock` não é reentrante: nunca chame, com o lock tomado, um método que também o tome. Nos métodos de `camera.py` e `gravador.py`, o padrão é ler o estado dentro do lock e calcular fora dele.
+4. **Testes sem hardware.** `TofCamera(..., iniciar_camera=False)` cria a câmera para os testes, e `_processa_quadro` alimenta quadros pelo mesmo caminho do Pi. Toda mudança de comportamento deve vir com teste.
+5. **Formato dos dados é contrato.** Mudar o formato dos arquivos ou do manifesto exige atualizar `tools/passagens.py` e esta documentação, e subir `VERSAO_SOFTWARE`.
+
+Para rodar os testes:
+
+```bash
+/usr/bin/python3 -m unittest discover -s tests -v
+```
 
 ## Desempenho medido
 

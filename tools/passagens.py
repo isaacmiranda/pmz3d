@@ -23,11 +23,8 @@ import sys
 
 import numpy as np
 
-ARQ_META = "metadata.json"
-ARQ_PROF = "profundidade_uint16.bin"
-ARQ_CONF = "confianca_float32.bin"
-FOV_H_DEG = 62.8  # aproximado; ver calibracao no manifesto
-FOV_V_DEG = 37.9
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from pmz3d.config import ARQ_CONF, ARQ_META, ARQ_PROF, FOV_H_DEG, FOV_V_DEG  # noqa: E402
 
 
 def _ler_meta(pasta):
