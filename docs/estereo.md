@@ -8,13 +8,18 @@ que já está pronto e o que depende da câmera.
 - A câmera entrega um quadro de **2560×720** com as duas lentes lado a lado (confirmado pelo
   repositório de referência GXIVISION).
 - A lente esquerda ocupa as colunas 0–1279, a direita 1280–2559.
-- **Pendente:** confirmar que `CAP_PROP_CONVERT_RGB = 0` entrega o JPEG bruto do MJPEG da câmera.
-  Sem essa confirmação, o OpenCV decodifica e o formato B não preserva a qualidade original.
-  Ver `docs/bancada.md`, item 4a.
+- `pmz3d/estereo_gravacao.py` (`abre_captura_v4l2`) abre o dispositivo com
+  `CAP_PROP_CONVERT_RGB = 0`. O dispositivo é `ESTEREO_DISPOSITIVO` (proposto: `/dev/video1`).
+- **Pendente:** confirmar que essa flag entrega o JPEG bruto do MJPEG da câmera. Sem isso, o OpenCV
+  decodifica e o formato B não preserva a qualidade original. Ver `docs/bancada.md`, item 4a.
 
 ## 2. Gravação (formato B)
 
 - `pmz3d/estereo_gravacao.py`: grava enquanto a passagem está aberta; fecha o arquivo ao terminar.
+  `FonteJpegBruto` só aceita quadros que começam com `FF D8` e terminam com `FF D9`; os outros são
+  contados em `rejeitados`. Se esse número subir na bancada, a flag não entregou o JPEG bruto.
+- `server.py` (`inicia_estereo`) liga a gravação só com `ESTEREO_HABILITADO = True` (desligado por
+  padrão). Com a flag desligada, a câmera estéreo não é aberta.
 - `pmz3d/estereo_arquivo.py`: um arquivo `estereo.bin` por passagem. Cada registro tem magia `EST1`,
   instante (float64), tamanho (uint32) e o JPEG sem recodificação.
 - O índice `estereo_indice.json` é gravado ao fechar. Se a energia cair antes, o índice é refeito
@@ -57,7 +62,7 @@ python3 tools/estereo.py video   PASTA_DA_PASSAGEM SAIDA.mp4 --lente esq   # só
 
 | Item | Por quê |
 |---|---|
-| Ligar a gravação à câmera estéreo no servidor | Precisa da câmera conectada e da confirmação do JPEG bruto |
+| Ligar `ESTEREO_HABILITADO` no Pi | Ligação feita (`server.py`), mas só depois de confirmar o JPEG bruto e o dispositivo |
 | Confirmar o JPEG bruto (`CAP_PROP_CONVERT_RGB = 0`) | Depende da câmera |
 | Calibração da unidade | Depende de fotos do tabuleiro com a câmera |
 | Medir o tamanho real do par com a câmera | Depende da câmera |

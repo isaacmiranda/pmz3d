@@ -57,7 +57,8 @@ Duas tarefas, nesta ordem:
 `cv2.CAP_PROP_CONVERT_RGB = 0` e verificar se o retorno começa com `FF D8` (SOI) e termina com `FF D9`
 (EOI). Se sim, `pmz3d/estereo_gravacao.py` (FonteJpegBruto) está correto: anotar o tamanho médio de um
 par e registrar a qualidade do MJPEG (tabela de quantização). Se não, a gravação precisa de ajuste
-(ver `docs/estereo.md`).
+(ver `docs/estereo.md`). Para testar no Pi, ajustar `ESTEREO_DISPOSITIVO` e, depois, ligar
+`ESTEREO_HABILITADO`; a contagem `rejeitados` de `FonteJpegBruto` mostra se os quadros foram aceitos.
 
 **b) Calibrar a unidade.** Fotografar o tabuleiro de 9×6 cantos internos em várias posições, com as
 duas lentes, em pastas `esq/` e `dir/` com os mesmos nomes de arquivo, e rodar:

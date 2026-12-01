@@ -1,13 +1,13 @@
 # Backlog do PMZ3D
 
-Revisado em 2026-12-01, último commit `c6e11a8`, branch `trabalho/ciclo-sem-rfid` (PR #1 aberto contra `main`). Pi com esse código (deploy feito via `deploy/atualizar.sh`).
+Revisado em 2026-12-01, último commit `de7e7b5`, branch `trabalho/ciclo-sem-rfid` (PR #1 aberto contra `main`). Pi com esse código (deploy feito via `deploy/atualizar.sh`).
 
 ## Retomada rápida
 
 - **Verificação:** `bash tools/verifica.sh` → 240 testes Python, teste JS e lint, todos passando.
 - **Cobertura:** 77% (medido em 2026-12-01 com `coverage` num venv fora do repositório).
-- **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo **não ligada** à câmera.
-- **Próximo passo de maior valor, quando a câmera voltar:** confirmar `CAP_PROP_CONVERT_RGB = 0` (bancada 4a) e medir tamanho do par e FPS (M-1, C-2).
+- **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo ligada ao servidor mas **desligada** (`ESTEREO_HABILITADO = False`). Código do Pi está em `c6e11a8`; `de7e7b5` ainda não foi publicado no Pi.
+- **Próximo passo de maior valor, quando a câmera voltar:** trocar a fonte do Pi; depois confirmar `CAP_PROP_CONVERT_RGB = 0` e o `ESTEREO_DISPOSITIVO` (`v4l2-ctl --list-devices`), com `rejeitados` de `FonteJpegBruto` = 0 (bancada 4a). Depois medir tamanho do par e FPS (M-1, C-2).
 - **Não fazer sem autorização:** alterar `ideia.md` (arquivo do usuário, não rastreado); commitar `CLAUDE.md`.
 
 **Status:** ✅ feito e testado na VM · 🟡 feito em parte · ⏳ depende do Raspberry · 🔧 depende de hardware · 🧑 depende de decisão ou de você · ⬜ não iniciado
