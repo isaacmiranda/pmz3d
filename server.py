@@ -63,6 +63,8 @@ ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint
 ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
 ARQ_META = "metadata.json"             # manifesto da passagem (formato do documento de ideia, 8.5)
 CALIBRACAO = os.path.join(HERE, "calibracao.json")  # último resultado de calibração
+CAL_QUADROS = 30                    # quadros brutos usados na calibração (~1 s a 30 fps)
+CAL_TOLERANCIA_MM = 20.0            # faixa de distância aceita para o objeto
 VERSAO_SOFTWARE = "pmz3d-0.4"
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
@@ -244,6 +246,7 @@ class TofCamera:
 
         self.view = ler_vista()          # orientação e filtro temporal (só visualização)
         self.hist = deque(maxlen=HIST_MAX)  # últimos quadros, para a média temporal
+        self.hist_cal = deque(maxlen=CAL_QUADROS)  # quadros brutos para a calibração (mais ruído baixo)
         self.ref = None                  # piso vazio (quadro já orientado) para presença
         self._cache = None               # último quadro processado para a visualização
 
@@ -339,6 +342,7 @@ class TofCamera:
                 viewing = (ts - self.viewer_seen) < VIEWER_TIMEOUT
                 self.depth_last = depth
                 self.hist.append(depth)
+                self.hist_cal.append(depth)
                 self.last_ts = ts
                 self.frames_total += 1
             fps_n += 1
@@ -713,17 +717,35 @@ class TofCamera:
         with self.lock:
             self.ref = d.copy()
 
-    def calibrar(self, largura, altura, distancia):
-        """Calibração com objeto de tamanho conhecido, sobre os quadros brutos recentes."""
+    def calibrar(self, largura, altura, distancia, area_frac=None):
+        """Calibração com objeto de tamanho conhecido, sobre os quadros recentes.
+
+        area_frac: (x0, y0, x1, y1) em frações da imagem EXIBIDA (com a orientação da
+        página). Sem área, o objeto é achado automaticamente.
+        """
         with self.lock:
-            frames = list(self.hist)
+            frames = list(self.hist_cal)
+            vw = dict(self.view)
         if not frames:
             raise RuntimeError("ainda sem quadro")
-        D = _mediana(frames)  # bruto, sem orientação: o objeto é medido na orientação do sensor
+        # média dos quadros brutos e a orientação exibida: o retângulo desenhado na tela
+        # vale para a imagem que o usuário está vendo
+        D = orientar(_mediana(frames), vw)
+        h, w = D.shape
+        area = None
+        if area_frac is not None:
+            fx0, fy0, fx1, fy1 = area_frac
+            area = (int(fx0 * w), int(fy0 * h), int(math.ceil(fx1 * w)), int(math.ceil(fy1 * h)))
+        girado = vw["rot"] in (90, 270)  # a horizontal da imagem exibida é a vertical do sensor
+        fov_h = FOV_V_DEG if girado else FOV_H_DEG
+        fov_v = FOV_H_DEG if girado else FOV_V_DEG
         try:
-            r = analisa_calibracao(D, largura, altura, distancia)
+            r = analisa_calibracao(D, largura, altura, distancia,
+                                   tolerancia_mm=CAL_TOLERANCIA_MM, area=area,
+                                   fov_h_deg=fov_h, fov_v_deg=fov_v)
         except ValueError as e:
             raise RuntimeError(str(e))
+        r["area_selecionada"] = area_frac is not None
         r["quadros_usados"] = len(frames)
         r["quando"] = _iso(time.time())
         r["objeto_mm"] = {"largura": largura, "altura": altura}
@@ -1028,7 +1050,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"erro": "informe largura, altura e distância em mm"}, 400)
                 if not (0 < larg < 2000 and 0 < alt < 2000 and 50 <= dist <= 5000):
                     return self._json({"erro": "valores fora do intervalo"}, 400)
-                return self._json(self.cam.calibrar(larg, alt, dist))
+                area = None
+                if any(k in q for k in ("x0", "y0", "x1", "y1")):
+                    try:
+                        area = tuple(float(q[k][0]) for k in ("x0", "y0", "x1", "y1"))
+                    except (KeyError, ValueError):
+                        return self._json({"erro": "área inválida"}, 400)
+                    x0, y0, x1, y1 = area
+                    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+                        return self._json({"erro": "área fora da imagem"}, 400)
+                return self._json(self.cam.calibrar(larg, alt, dist, area))
             if path == "/api/gatilho":
                 ativo = q.get("ativo", ["0"])[0] in ("1", "true", "on")
                 self.cam.set_gatilho(ativo)

@@ -55,6 +55,7 @@
   .marca::before, .marca::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 0 1px #000; }
   .marca::before { left: 10px; top: 0; width: 2px; height: 22px; }
   .marca::after  { top: 10px; left: 0; height: 2px; width: 22px; }
+  .caixa { position: absolute; border: 2px dashed var(--ambar); background: rgba(251, 191, 36, .15); pointer-events: none; }
 
   #nuv {
     display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
@@ -138,6 +139,7 @@
     <div class="imgwrap" id="wrap">
       <img id="prev" src="/stream.mjpg" alt="pré-visualização da profundidade">
       <div class="marca" id="marca" hidden></div>
+      <div class="caixa" id="cal-caixa" hidden></div>
     </div>
 
     <div id="nuvemwrap" hidden>
@@ -205,9 +207,13 @@
       <h2>Calibração</h2>
       <p>Deite um objeto plano de tamanho conhecido (ex.: celular) a uma distância medida com régua, com a face voltada para a câmera. Informe o tamanho e a distância, em mm.</p>
       <div class="cal-form">
-        <label>largura (mm) <input id="cal-l" type="number" step="0.01" value="159.99"></label>
-        <label>altura (mm) <input id="cal-a" type="number" step="0.01" value="74.36"></label>
+        <label>largura (mm) <input id="cal-l" type="number" step="0.01" value="42"></label>
+        <label>altura (mm) <input id="cal-a" type="number" step="0.01" value="28"></label>
         <label>distância (mm) <input id="cal-d" type="number" step="1" value="159"></label>
+      </div>
+      <div class="vista-ctrl">
+        <button class="sec" id="cal-area" type="button">selecionar objeto na imagem</button>
+        <span id="cal-area-txt">sem área: o objeto será procurado automaticamente</span>
       </div>
       <button class="sec" id="cal-go" type="button">calibrar</button>
       <pre id="cal-res" class="cal-res">sem calibração ainda</pre>
@@ -441,10 +447,96 @@ function mostraCalibracao(r) {
   $("cal-res").textContent = linhas.join("\n");
 }
 
+// ---------- área do objeto para a calibração ----------
+// O usuário desenha um retângulo em volta do objeto na imagem. As coordenadas são
+// frações da imagem exibida; o servidor converte para a orientação do sensor.
+let calArea = null;   // {x0, y0, x1, y1} em frações
+let calModo = false;
+let calArrasto = null;
+
+function atualizaTextoArea() {
+  $("cal-area-txt").textContent = calArea
+    ? "área selecionada: " + Math.round((calArea.x1 - calArea.x0) * 100) + "% × " +
+      Math.round((calArea.y1 - calArea.y0) * 100) + "% da imagem"
+    : "sem área: o objeto será procurado automaticamente";
+}
+
+$("cal-area").onclick = () => {
+  calModo = !calModo;
+  $("cal-area").textContent = calModo ? "cancelar seleção" : "selecionar objeto na imagem";
+  if (calModo) {
+    vista("img");
+    msg("Arraste um retângulo em volta do objeto na imagem.");
+  } else {
+    msg("");
+  }
+};
+
+function fracaoNaImagem(ev) {
+  const r = $("prev").getBoundingClientRect();
+  return {
+    fx: Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1),
+    fy: Math.min(Math.max((ev.clientY - r.top) / r.height, 0), 1),
+  };
+}
+
+function desenhaCaixa(a) {
+  const c = $("cal-caixa");
+  c.hidden = false;
+  c.style.left = (a.x0 * 100) + "%";
+  c.style.top = (a.y0 * 100) + "%";
+  c.style.width = ((a.x1 - a.x0) * 100) + "%";
+  c.style.height = ((a.y1 - a.y0) * 100) + "%";
+}
+
+$("wrap").addEventListener("pointerdown", (ev) => {
+  if (!calModo) return;
+  const p = fracaoNaImagem(ev);
+  calArrasto = { x: p.fx, y: p.fy };
+  $("wrap").setPointerCapture(ev.pointerId);
+  desenhaCaixa({ x0: p.fx, y0: p.fy, x1: p.fx, y1: p.fy });
+});
+
+$("wrap").addEventListener("pointermove", (ev) => {
+  if (!calModo || !calArrasto) return;
+  const p = fracaoNaImagem(ev);
+  desenhaCaixa({
+    x0: Math.min(calArrasto.x, p.fx), y0: Math.min(calArrasto.y, p.fy),
+    x1: Math.max(calArrasto.x, p.fx), y1: Math.max(calArrasto.y, p.fy),
+  });
+});
+
+$("wrap").addEventListener("pointerup", (ev) => {
+  if (!calModo || !calArrasto) return;
+  const p = fracaoNaImagem(ev);
+  const a = {
+    x0: Math.min(calArrasto.x, p.fx), y0: Math.min(calArrasto.y, p.fy),
+    x1: Math.max(calArrasto.x, p.fx), y1: Math.max(calArrasto.y, p.fy),
+  };
+  calArrasto = null;
+  calModo = false;
+  $("cal-area").textContent = "selecionar objeto na imagem";
+  msg("");
+  if (a.x1 - a.x0 < 0.02 || a.y1 - a.y0 < 0.02) {
+    $("cal-caixa").hidden = true;
+    calArea = null;
+  } else {
+    calArea = a;
+    desenhaCaixa(a);
+  }
+  atualizaTextoArea();
+});
+
 $("cal-go").onclick = async () => {
   const q = new URLSearchParams({
     largura: $("cal-l").value, altura: $("cal-a").value, distancia: $("cal-d").value,
   });
+  if (calArea) {
+    q.set("x0", calArea.x0.toFixed(4));
+    q.set("y0", calArea.y0.toFixed(4));
+    q.set("x1", calArea.x1.toFixed(4));
+    q.set("y1", calArea.y1.toFixed(4));
+  }
   $("cal-res").textContent = "calibrando… mantenha o objeto parado";
   try {
     mostraCalibracao(await getJSON("/api/calibracao?" + q, { method: "POST" }));
@@ -474,6 +566,7 @@ $("ref").onclick = async () => {
 // ---------- medição por toque na imagem ----------
 
 $("wrap").addEventListener("click", async (ev) => {
+  if (calModo) return;
   const img = $("prev");
   const r = img.getBoundingClientRect();
   const fx = (ev.clientX - r.left) / r.width;

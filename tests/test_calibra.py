@@ -38,6 +38,28 @@ class TestCalibra(unittest.TestCase):
         self.assertAlmostEqual(r["fy_com_regua"], fy, delta=fy * 0.03)
         self.assertFalse(r["toca_a_borda"])
 
+    def test_ruido_espalhado_na_faixa_nao_atrapalha(self):
+        fx, fy = 190.0, 255.0
+        D = cena(159.0, 159.99, 74.36, fx, fy)
+        rng = np.random.default_rng(1)
+        ys = rng.integers(0, 180, 300)
+        xs = rng.integers(0, 240, 300)
+        D[ys, xs] = 159.0  # pixels isolados, inclusive na borda
+        D[0, 5] = 159.0
+        D[-1, 200] = 159.0
+        r = C.analisa(D, 159.99, 74.36, 159.0)
+        self.assertFalse(r["toca_a_borda"])
+        self.assertAlmostEqual(r["fx_com_regua"], fx, delta=fx * 0.03)
+
+    def test_area_selecionada_ignora_o_resto_da_cena(self):
+        fx, fy = 190.0, 255.0
+        D = cena(159.0, 42.0, 28.0, fx, fy)  # objeto pequeno, bem no centro
+        # outra superfície à mesma distância, do lado de fora da área
+        D[5:40, 5:40] = 159.0
+        r = C.analisa(D, 42.0, 28.0, 159.0, area=(90, 60, 150, 120))
+        self.assertAlmostEqual(r["fx_com_regua"], fx, delta=fx * 0.05)
+        self.assertAlmostEqual(r["fy_com_regua"], fy, delta=fy * 0.05)
+
     def test_unidade_em_cm_e_apontada(self):
         D = cena(159.0, 159.99, 74.36, 190.0, 255.0) * 0.1  # leitura em cm
         with self.assertRaisesRegex(ValueError, "cm"):

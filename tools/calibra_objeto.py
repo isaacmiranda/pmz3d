@@ -32,14 +32,50 @@ FOV_H_DEG = 62.8  # campo de visão aproximado (documento de ideia); a calibraç
 FOV_V_DEG = 37.9
 
 
-def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0):
+def _maior_regiao(mask):
+    """Maior componente conectado (4 vizinhos) de uma máscara booleana. Ruído isolado sai."""
+    h, w = mask.shape
+    visitado = np.zeros_like(mask, dtype=bool)
+    melhor = []
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if visitado[y0, x0]:
+            continue
+        pilha = [(y0, x0)]
+        visitado[y0, x0] = True
+        comp = []
+        while pilha:
+            y, x = pilha.pop()
+            comp.append((y, x))
+            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not visitado[ny, nx]:
+                    visitado[ny, nx] = True
+                    pilha.append((ny, nx))
+        if len(comp) > len(melhor):
+            melhor = comp
+    out = np.zeros_like(mask, dtype=bool)
+    if melhor:
+        ys, xs = zip(*melhor)
+        out[list(ys), list(xs)] = True
+    return out
+
+
+def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=None,
+            fov_h_deg=FOV_H_DEG, fov_v_deg=FOV_V_DEG):
     """Analisa um quadro de profundidade (mm) com um objeto plano e de tamanho conhecido.
 
-    Devolve um dicionário com as estimativas. Não depende de câmera.
+    area: (x0, y0, x1, y1) em pixels do quadro D; se dada, só o que estiver dentro dela
+    conta como objeto (o usuário desenha a caixa em volta). Sem área, usa a maior região
+    conectada na faixa de distância. Devolve um dicionário com as estimativas.
     """
     D = np.asarray(D, dtype=np.float64)
     h, w = D.shape
-    mask = (D > 0) & (np.abs(D - distancia_mm) <= tolerancia_mm)
+    faixa = (D > 0) & (np.abs(D - distancia_mm) <= tolerancia_mm)
+    if area is not None:
+        x0, y0, x1, y1 = area
+        caixa = np.zeros_like(faixa)
+        caixa[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = True
+        faixa &= caixa
+    mask = _maior_regiao(faixa) if faixa.any() else faixa
     if mask.sum() < 50:
         cm = (D > 0) & (np.abs(D - distancia_mm / 10) <= tolerancia_mm / 10)
         if cm.sum() >= 50:
@@ -68,8 +104,8 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0):
     fx_medido = w_px * z_med / largura_mm
     fy_medido = h_px * z_med / altura_mm
 
-    fx_fov = (w / 2) / math.tan(math.radians(FOV_H_DEG / 2))
-    fy_fov = (h / 2) / math.tan(math.radians(FOV_V_DEG / 2))
+    fx_fov = (w / 2) / math.tan(math.radians(fov_h_deg / 2))
+    fy_fov = (h / 2) / math.tan(math.radians(fov_v_deg / 2))
     # a escala tem de ser compatível com o campo de visão; senão a distância ou o objeto estão errados
     for f_medido, f_esp in ((fx_ruler, fx_fov), (fy_ruler, fy_fov)):
         if not (0.5 * f_esp <= f_medido <= 2.0 * f_esp):
