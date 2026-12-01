@@ -6,7 +6,7 @@ Revisado em 2026-12-01 contra o código e os commits (última revisão: commit d
 
 **Prioridade:** P0 bloqueia a coleta em campo; P1 necessário para o M1; P2 desejável; P3 do M2.
 
-Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 222 testes, todos passando.
+Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 239 testes, todos passando.
 
 ## 1. Decisões (todas as perguntas de 2026-12-01 foram respondidas)
 
@@ -50,7 +50,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | C-6 | Rotação do `servidor.log` | ✅ | P1 | `deploy/rotaciona_log.sh`, aplicado no Pi. |
 | C-7 | Retenção manual | ✅ | P2 | `tools/retencao.py`; sem apagar automático (decisão 16). |
 | C-8 | Verificação periódica dos `.gz` | ⬜ | P2 | CRC32 já é conferido na compactação; falta rotina periódica. |
-| C-9 | Índice diário | 🟡 | P1 | `tools/pesagem.py indice` cria o índice de pesagem; o índice geral de passagens não existe. |
+| C-9 | Índice diário | 🟡 | P1 | `tools/passagens.py indice -p` agora cruza pesagem por brinco ou por horário, com conferência. Índice diário por data ainda não existe. |
 | C-10 | Quadros estéreo no formato B | ✅ | P1 | Um `estereo.bin` por passagem, com índice. Sem recodificação. Testado com queda de energia simulada. Contagem registrada no manifesto (`estereo.quadros`). |
 | C-11 | Extração dos quadros no PC | ✅ | P2 | `tools/estereo.py listar/extrair/video`. MP4 só no PC, com ffmpeg. |
 
@@ -72,9 +72,9 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 
 | ID | Item | Status | Prio | Observação |
 |---|---|---|---|---|
-| W-1 | Conferência do operador | 🟡 | P1 | Pela ferramenta `tools/pesagem.py conferir`. Não há tela na página. |
+| W-1 | Conferência do operador | ✅ | P1 | Cartão **Conferência da pesagem** na página (`pmz3d/conferencia.py`, `static/js/conferencia.js`) e `tools/pesagem.py conferir`. Depende do arquivo `pesagens.csv` na pasta do sistema. |
 | W-2 | Relatório de pendências | ✅ | P1 | `tools/pesagem.py relatorio`. |
-| W-3 | Associação no índice | 🟡 | P1 | `tools/pesagem.py indice` associa por brinco e por horário. `tools/passagens.py indice -p` ainda só associa por brinco. |
+| W-3 | Associação no índice | ✅ | P1 | `tools/passagens.py indice -p` e `tools/pesagem.py indice` usam a mesma regra (`pmz3d/pesagem.py`). |
 | W-4 | Janela de mesmo dia | ✅ | P1 | Decisão 9. |
 | W-5 | Dataset de 50 passagens válidas | ⬜ | P1 | Depende da coleta em campo. |
 
@@ -133,7 +133,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | ID | Item | Status | Prio | Observação |
 |---|---|---|---|---|
 | X-1 | README com os módulos novos | ✅ | P1 | |
-| X-2 | Correções no `ideia.md` (C5, C11, C14) | 🧑 | P1 | Arquivo seu, não rastreado. Não alterado sem autorização. |
+| X-2 | Correções no `ideia.md` (C5, C11, C14) | ✅ | P1 | As três já estão registradas na tabela de conflitos (seção 14) como correções de fato. Nenhuma alteração no arquivo foi necessária. |
 | X-3 | Manual do operador | ✅ | P1 | `docs/operador.md`. Atualizar quando os sensores entrarem. |
 | X-4 | Ata das decisões | ✅ | P1 | `docs/ata_decisoes.md`. |
 | X-5 | Roteiro de bancada | ✅ | P1 | `docs/bancada.md` e `tools/sondagem.py`. |
@@ -144,7 +144,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 |---|---|---|---|---|
 | T-1 | Verificação única (`tools/verifica.sh`) | ✅ | P1 | |
 | T-2 | Replay de passagens reais | 🟡 | P2 | Cenários simulados cobrem a regressão. Replay de dados reais depende de Q-8. |
-| T-3 | Cobertura | ⬜ | P2 | `coverage` não está instalado na VM. |
+| T-3 | Cobertura | ✅ | P2 | 77% do código (`pmz3d` e `tools`, medido antes dos 6 testes de retenção incluídos depois). Medido com `coverage` num ambiente virtual fora do repositório. Módulos com menos cobertura: `camera.py` (67%, o caminho da câmera), `rotas.py` (63%), `gravador.py` (76%), `tools/calibra_objeto.py` (0%). |
 
 ## 12. M2
 
@@ -159,13 +159,14 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 
 ## Próximos passos
 
-### O que ainda dá para fazer na VM
+### Feito nesta rodada (2026-12-01, última)
 
-1. **Associação por horário em `tools/passagens.py`.** Hoje só associa por brinco; `tools/pesagem.py` já faz as duas formas. Unificar as ferramentas evita dois jeitos de cruzar os dados.
-2. **Tela de conferência de pesagem na página.** Hoje o operador confere pela linha de comando. Precisa de rota, tela e teste.
-3. **Nome da pasta com o EPC (C-1).** O nome da pasta é decidido na abertura, antes de a leitura RFID acontecer. Opção recomendada: manter `ID_UNKNOWN` na pasta e registrar o EPC no manifesto (já é feito). Renomear a pasta depois de fechar exige cuidado com a thread de escrita, por isso não recomendo.
-4. **Cobertura de testes (T-3).** Instalar `coverage` e medir por módulo. Precisa de uma decisão: instalar no ambiente da VM (ação fora do repositório).
-5. **Correções no `ideia.md` (X-2).** Arquivo seu e não rastreado: só altero com autorização.
+- Associação por horário unificada em `tools/passagens.py` (W-3).
+- Conferência da pesagem na página, com rota e teste (W-1).
+- Cobertura medida: 77% (T-3).
+- Testes de segurança da retenção (`tools/retencao.py`).
+- Quadros estéreo no manifesto (`estereo.quadros`).
+- Não feito por decisão: nome da pasta com o EPC (C-1). A abertura da passagem acontece antes da leitura RFID, e renomear depois conflita com a escrita. O EPC já vai para o manifesto.
 
 ### Depende da câmera ou dos sensores
 
@@ -179,5 +180,4 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 
 - D-B e D-C (eixo da lente e potência do RFID).
 - Q-2 (unidade da confiança).
-- X-2 (`ideia.md`).
 - F-1 (desligar o SO com bateria baixa).

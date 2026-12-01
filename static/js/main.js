@@ -4,6 +4,7 @@ import { carregaCalibracao } from "./calibracao.js";
 import { definirModo, iniciarAtualizacoes, imagemAtual, lerModoSalvo } from "./modo.js";
 import { $ } from "./util.js";
 import "./vista.js"; // efeitos de página: botões de ajuste e medição por toque
+import "./conferencia.js"; // lista de associações por horário aguardando conferência
 
 // arrastar (mouse e toque) gira; roda do mouse aproxima
 const nuv = $("nuv");

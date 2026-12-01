@@ -12,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import esquema
+from . import conferencia, esquema
 from .config import RAIZ
 from .imagem import validar_vista
 
@@ -77,6 +77,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/calibracao": lambda: self._json(self.cam.ultima_calibracao()),
             "/api/calibracao/comparacao": lambda: self._comparacao(q),
             "/api/passagens": lambda: self._json(esquema.lista(self.cam.gravador.out_dir)),
+            "/api/conferencia": lambda: self._json(
+                conferencia.pendentes(self.cam.gravador.out_dir)
+            ),
         }
         if caminho in rotas:
             return rotas[caminho]()
@@ -213,6 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/gravar/iniciar": lambda: self._json({"sessao": self.cam.start()}),
                 "/api/gravar/parar": lambda: self._json({"sessao": self.cam.stop()}),
                 "/api/camera/ligar": self._camera_ligar,
+                "/api/conferencia": lambda: self._conferencia(q),
                 "/api/camera/desligar": self._camera_desligar,
                 "/api/referencia": self._referencia,
                 "/api/gatilho": lambda: self._gatilho(q),
@@ -224,6 +228,15 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self._erro(str(e), 409)
         self.send_error(404)
+
+    def _conferencia(self, q):
+        try:
+            res = conferencia.confirma(
+                self.cam.gravador.out_dir, q.get("passagem", [""])[0], q.get("por", [""])[0]
+            )
+        except ValueError as e:
+            return self._erro(str(e), 400)
+        self._json(res)
 
     def _camera_ligar(self):
         self.cam.ligar()

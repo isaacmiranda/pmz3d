@@ -285,6 +285,7 @@ dependem de sensores que não foram integrados:
   plano. Desligado até o divisor resistivo ser montado (`BATERIA_ADC_HABILITADA`).
 - `pmz3d/esquema.py`: registros da passagem no formato do esquema JSON, na rota `/api/passagens`.
 - `pmz3d/armazenamento.py`: escolhe o SSD USB, com cartão SD de reserva (`--out auto`).
+- `pmz3d/conferencia.py`: cartão da página para o operador conferir a pesagem por horário (`/api/conferencia`).
 - `tools/pesagem.py`: índice, relatório e conferência da pesagem manual (`docs/operador.md`).
 - `deploy/atualizar.sh`: publica a versão no Pi, sem parar gravação em curso.
 

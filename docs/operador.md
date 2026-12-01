@@ -42,6 +42,19 @@ O painel **Operação** lista alertas. O que fazer:
 | Sensor X sem dados há N s (ou não enviou dados) | O sensor parou de responder. Confira o cabo e a porta; sem o sensor, o ciclo do lote não abre passagens por ele. |
 | Última passagem perdeu quadros | Confira o disco; se persistir, avise a equipe. |
 
+## Conferir a pesagem na página
+
+No cartão **Conferência da pesagem** aparecem as passagens cuja pesagem foi associada só pelo horário
+(animal sem brinco ou brinco não lido). Para cada uma:
+
+1. Confira o animal, o peso e o responsável mostrados na linha.
+2. Digite o seu nome no campo e clique em **conferir**.
+
+A conferência é gravada na pasta das capturas. O arquivo de pesagens não é alterado. Se o cartão mostrar
+"Sem arquivo de pesagens", a equipe precisa colocar o `pesagens.csv` na pasta do sistema.
+
+Pela linha de comando, o mesmo resultado sai com `tools/pesagem.py relatorio` e `conferir`, descritos abaixo.
+
 ## Conferir a pesagem
 
 Com a pesagem manual associada às passagens:

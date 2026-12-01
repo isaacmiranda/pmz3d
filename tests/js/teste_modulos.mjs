@@ -50,6 +50,14 @@ await new Promise((r) => setTimeout(r, 50));
 const ligados = ["foto", "ini", "par", "ref", "gira", "modo-exib", "cam"].filter(
   (id) => typeof (cache[id]?.onclick ?? cache[id]?.onchange) !== "function");
 if (ligados.length) erros.push("sem handler: " + ligados.join(", "));
+// texto das pendências de conferência (função pura)
+const aqui = path.dirname(fileURLToPath(import.meta.url));
+const { textoPendencia } = await import(
+  pathToFileURL(path.join(aqui, "../../static/js/conferencia.js")).href);
+if (textoPendencia({ id_animal: "UNKNOWN", peso_kg: 28.5, responsavel: "Ana" }) !== "UNKNOWN · 28.5 kg · Ana")
+  erros.push("texto da pendência de conferência");
+if (textoPendencia({ id_animal: "900123", peso_kg: null, responsavel: "" }) !== "900123 · sem peso · sem responsável")
+  erros.push("texto da pendência sem peso");
 // regra dos botões de captura: depende da câmera e da gravação (função pura)
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { estadoBotoesCamera } = await import(
