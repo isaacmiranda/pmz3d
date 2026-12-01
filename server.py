@@ -35,8 +35,10 @@ Install_dependencies.sh do repositório ArduCAM/Arducam_tof_camera).
 """
 
 import argparse
+import gzip
 import html
 import json
+import zlib
 import math
 import multiprocessing as mp
 import os
@@ -65,6 +67,8 @@ ARQ_META = "metadata.json"             # manifesto da passagem (formato do docum
 CALIBRACAO = os.path.join(HERE, "calibracao.json")  # último resultado de calibração
 CAL_QUADROS = 30                    # quadros brutos usados na calibração (~1 s a 30 fps)
 CAL_TOLERANCIA_MM = 20.0            # faixa de distância aceita para o objeto
+M_BORDA = 4                         # margem (px) para dizer que o animal toca a borda da imagem
+COMPACT_BLOCO = 1 << 20             # bloco de leitura/escrita da compactação (1 MB)
 VERSAO_SOFTWARE = "pmz3d-0.4"
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
@@ -280,8 +284,11 @@ class TofCamera:
         self.running = True
         self.writer = threading.Thread(target=self._writer, daemon=True)
         self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.compactar_q = queue.Queue()  # passagens fechadas, esperando a compactação
+        self.compactor = threading.Thread(target=self._compactor, daemon=True)
         self.writer.start()
         self.thread.start()
+        self.compactor.start()
 
     # ---------- imagem ----------
 
@@ -500,6 +507,13 @@ class TofCamera:
             self.modo = "MOVIMENTO"
             return
         if avalia and self._presente and mask is not None:
+            rec = self.auto_rec
+            if rec is not None:
+                rec["avaliacoes"] = rec.get("avaliacoes", 0) + 1
+                if _toca_borda(mask):
+                    rec["toca_n"] = rec.get("toca_n", 0) + 1
+                else:
+                    rec["inteiro_n"] = rec.get("inteiro_n", 0) + 1
             if self._movimento(mask):
                 self._mov_seq += 1
                 self._est_seq = 0
@@ -634,6 +648,26 @@ class TofCamera:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
         except OSError as e:
             print("erro ao gravar metadata.json:", e, flush=True)
+        self.compactar_q.put(rec["dir"])
+
+    def _ocioso(self):
+        """Sem gravação em curso e sem quadros esperando o disco."""
+        with self.lock:
+            return self.rec is None and self.write_q.empty()
+
+    def _compactor(self):
+        while True:
+            pasta = self.compactar_q.get()
+            if pasta is None:
+                break
+            try:
+                for nome in (ARQ_PROF, ARQ_CONF):
+                    p = os.path.join(pasta, nome)
+                    if os.path.exists(p) and not os.path.exists(p + ".gz"):
+                        compactar_arquivo(p, ocioso=self._ocioso)
+                _marca_compactado(pasta)
+            except OSError as e:
+                print("erro ao compactar", pasta, e, flush=True)
 
     def _manifesto(self, rec, perdidos, erro, fim):
         frames = rec["frames"]
@@ -687,7 +721,7 @@ class TofCamera:
             "piso_vazio_definido": rec["piso_vazio"],
             "gatilho": {"pre_s": PRE_S, "saida_s": SAIDA_S,
                         "debounce_quadros": GATILHO_DEBOUNCE, "passo": GATILHO_PASSO},
-            "validade": {"animal_inteiro_no_quadro": None, "passagem_valida": None},
+            "validade": _validade(rec, len(frames)),
             "associacao_peso": {"peso_kg": None, "metodo": None},
             "arquivos": arquivos,
             "frames": frames,
@@ -817,6 +851,9 @@ class TofCamera:
                 "fconf": None,
                 "forma": None,
                 "fechado": False,
+                "avaliacoes": 0,   # avaliações de presença desta passagem (gatilho)
+                "inteiro_n": 0,    # avaliações com o animal inteiro na imagem
+                "toca_n": 0,       # avaliações com o animal encostando na borda
             }
             self.stop_flag = False
             return self.rec["name"]
@@ -940,6 +977,80 @@ class TofCamera:
             self._end(rec)
         self.write_q.put(("sair",))
         self.writer.join(timeout=60)
+
+
+def _toca_borda(mask, margem=M_BORDA):
+    """True se a máscara encosta numa das bordas da imagem (com a margem)."""
+    m = margem
+    return bool(mask[:m].any() or mask[-m:].any() or mask[:, :m].any() or mask[:, -m:].any())
+
+
+def _validade(rec, n_salvos):
+    """Bloco 'validade' do manifesto, a partir das avaliações de presença da passagem."""
+    aval = rec.get("avaliacoes", 0)
+    if not rec.get("auto") or aval == 0:
+        return {"animal_inteiro_no_quadro": None, "passagem_valida": None,
+                "obs": "sem avaliação de presença nesta passagem"}
+    inteiro = rec.get("inteiro_n", 0) > 0
+    return {
+        "animal_inteiro_no_quadro": inteiro,
+        "avaliacoes_presenca": aval,
+        "avaliacoes_tocando_borda": rec.get("toca_n", 0),
+        "passagem_valida": bool(inteiro and n_salvos > 0),
+        "obs": "avaliado sobre a máscara do animal a ~10 Hz, não sobre cada quadro salvo",
+    }
+
+
+def compactar_arquivo(caminho, ocioso=lambda: True):
+    """Comprime `caminho` em `caminho.gz` (gzip nível 1), confere o CRC e só então
+    remove o original. Pausa entre blocos enquanto `ocioso()` for falso. Devolve True
+    se concluiu."""
+    tmp = caminho + ".gz.tmp"
+    try:
+        crc_orig = 0
+        with open(caminho, "rb") as src, gzip.open(tmp, "wb", compresslevel=1) as dst:
+            while True:
+                while not ocioso():
+                    time.sleep(0.5)  # gravação em curso: a compactação espera
+                bloco = src.read(COMPACT_BLOCO)
+                if not bloco:
+                    break
+                crc_orig = zlib.crc32(bloco, crc_orig)
+                dst.write(bloco)
+        crc_dec = 0
+        with gzip.open(tmp, "rb") as f:
+            while True:
+                bloco = f.read(COMPACT_BLOCO)
+                if not bloco:
+                    break
+                crc_dec = zlib.crc32(bloco, crc_dec)
+        if crc_dec != crc_orig:
+            os.remove(tmp)
+            return False
+        os.replace(tmp, caminho + ".gz")
+        os.remove(caminho)
+        return True
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        return False
+
+
+def _marca_compactado(pasta):
+    """Atualiza o manifesto com a compactação e a lista atual de arquivos."""
+    caminho = os.path.join(pasta, ARQ_META)
+    if not os.path.exists(caminho):
+        return
+    with open(caminho, encoding="utf-8") as f:
+        meta = json.load(f)
+    arquivos = [{"nome": n, "bytes": os.path.getsize(os.path.join(pasta, n))}
+                for n in sorted(os.listdir(pasta)) if n != ARQ_META]
+    meta["arquivos"] = arquivos
+    if os.path.exists(os.path.join(pasta, ARQ_PROF + ".gz")):
+        meta["sensor"]["compactacao"] = {"formato": "gzip", "nivel": 1,
+                                         "verificado_crc32": True}
+    with open(caminho, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
 
 
 def _mediana(frames):

@@ -85,6 +85,7 @@ class Simulacao:
         cam._mov_seq = 0
         cam._est_seq = 0
         cam._flush_pendente = False
+        cam.compactar_q = queue.Queue()
         cam.viewer_seen = 0.0
         cam.preview_jpg = None
         cam.preview_seq = 0
@@ -266,6 +267,63 @@ class TestMovimento(unittest.TestCase):
         modos = [x["modo"] for x in m["movimento"]["modos"]]
         self.assertEqual(modos.count("MOVIMENTO"), 1)  # só o modo inicial
         self.assertIn("PARADO", modos)
+
+
+class TestValidade(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+
+    def _passagem(self, **kw):
+        sim = Simulacao(self.pasta)
+        sim.cam.ref = quadro(False)
+        sim.cam.set_gatilho(True)
+        sim.roteiro([(1, False)])
+        for _ in range(int(4 * FPS)):
+            sim.quadro(True, **kw)
+        sim.roteiro([(3, False)])
+        sim.encerra()
+        (_, m), = _manifestos(self.pasta)
+        return m
+
+    def test_animal_inteiro_no_quadro_e_valido(self):
+        m = self._passagem()  # caixa 80x60 no centro, longe das bordas
+        self.assertTrue(m["validade"]["animal_inteiro_no_quadro"])
+        self.assertTrue(m["validade"]["passagem_valida"])
+        self.assertEqual(m["validade"]["avaliacoes_tocando_borda"], 0)
+
+    def test_animal_cortado_pela_borda_nao_e_valido(self):
+        m = self._passagem(x0=0, largura=80)  # encostando na borda esquerda
+        self.assertFalse(m["validade"]["animal_inteiro_no_quadro"])
+        self.assertFalse(m["validade"]["passagem_valida"])
+        self.assertGreater(m["validade"]["avaliacoes_tocando_borda"], 0)
+
+
+class TestCompactacao(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+
+    def test_compacta_verifica_e_remove_original(self):
+        import gzip
+        caminho = os.path.join(self.pasta, "prof.bin")
+        dados = np.random.default_rng(3).integers(0, 4000, 2_500_000, dtype=np.uint16).tobytes()
+        with open(caminho, "wb") as f:
+            f.write(dados)
+        self.assertTrue(S.compactar_arquivo(caminho))
+        self.assertFalse(os.path.exists(caminho))
+        with gzip.open(caminho + ".gz", "rb") as f:
+            self.assertEqual(f.read(), dados)
+
+    def test_espera_enquanto_nao_ocioso(self):
+        import time as _t
+        caminho = os.path.join(self.pasta, "x.bin")
+        with open(caminho, "wb") as f:
+            f.write(b"abc" * 1000)
+        estados = iter([False, False, True] + [True] * 100)
+        inicio = _t.time()
+        self.assertTrue(S.compactar_arquivo(caminho, ocioso=lambda: next(estados)))
+        self.assertGreaterEqual(_t.time() - inicio, 0.9)
 
 
 class TestMapa(unittest.TestCase):

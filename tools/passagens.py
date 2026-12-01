@@ -15,6 +15,7 @@ Não depende da câmera: roda no PC, numa cópia dos dados.
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import os
@@ -54,6 +55,15 @@ def passagens(raiz):
                 yield c, meta or {}
 
 
+def _ler_bin(pasta, nome, dtype):
+    """Lê um arquivo binário da passagem, compactado (.gz) ou não."""
+    p = os.path.join(pasta, nome)
+    if os.path.exists(p):
+        return np.fromfile(p, dtype=dtype)
+    with gzip.open(p + ".gz", "rb") as f:
+        return np.frombuffer(f.read(), dtype=dtype)
+
+
 def carregar(pasta):
     """Devolve (manifesto, profundidade[N,h,w] uint16 mm, confiança[N,h,w] float32 ou None)."""
     meta, origem = _ler_meta(pasta)
@@ -61,16 +71,15 @@ def carregar(pasta):
         raise FileNotFoundError(f"sem manifesto em {pasta}")
     if origem == "sessao.json":
         forma = meta["profundidade"]["forma"]
-        prof_info = {"forma": forma}
         conf_existe = os.path.exists(os.path.join(pasta, ARQ_CONF))
     else:
         forma = meta["sensor"]["forma"]
         conf_existe = meta["sensor"]["confianca"] is not None
     h, w = forma
-    prof = np.fromfile(os.path.join(pasta, ARQ_PROF), dtype="<u2").reshape(-1, h, w)
+    prof = _ler_bin(pasta, ARQ_PROF, "<u2").reshape(-1, h, w)
     conf = None
     if conf_existe:
-        conf = np.fromfile(os.path.join(pasta, ARQ_CONF), dtype="<f4").reshape(-1, h, w)
+        conf = _ler_bin(pasta, ARQ_CONF, "<f4").reshape(-1, h, w)
     return meta, prof, conf
 
 
