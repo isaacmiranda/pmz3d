@@ -94,4 +94,4 @@ BATERIA_CORTE_S = 60.0  # tempo abaixo do corte antes de agir (evita desligar po
 # ---------- pesagem manual (documento de ideia, 8.4; formato PROPOSTO) ----------
 
 PESAGEM_JANELA_S = 24 * 3600.0  # diferença máxima passagem x pesagem (aberto: mesmo dia)
-SAIDA_CICLO_S = 3.0  # PROPOSTO: s sem alvo nem leitura para considerar que o animal saiu
+SAIDA_CICLO_S = 5.0  # s sem alvo nem leitura para considerar que o animal saiu (decidido: 5 s)

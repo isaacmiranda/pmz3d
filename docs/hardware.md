@@ -17,7 +17,7 @@ O sistema precisa funcionar em locais onde os animais **não têm brinco RFID UH
 
 - O gatilho é o radar ou o LiDAR, e a câmera de presença também pode abrir a passagem. O RFID não é necessário para abrir nem para fechar uma passagem.
 - Sem leitura RFID, a passagem é válida e recebe `id_animal = UNKNOWN` e `identificacao = NENHUMA` no manifesto.
-- Sem LiDAR ou fronteira, a passagem fecha pelo **tempo de saída** (`SAIDA_CICLO_S`, PROPOSTO em 3 s).
+- Sem LiDAR ou fronteira, a passagem fecha pelo **tempo de saída** (`SAIDA_CICLO_S`, 5 s, decidido).
 - Sem RFID, dois animais seguidos sem fronteira entre eles **não podem ser separados** pelo sistema. Essa passagem fica como ambígua para conferência do operador, e a associação com a pesagem cai para o horário, sempre com conferência.
 - Com RFID, a identificação é o EPC da primeira leitura. Leituras posteriores de outro EPC marcam `fila`.
 
