@@ -264,6 +264,8 @@ dependem de sensores que não foram integrados:
 - `docs/seguranca.md`: notas de segurança dos emissores ópticos e RF.
 - `pmz3d/lidar.py`: decodificador do LiDAR TOFSense (quadro de 16 bytes, 921600 baud) e
   classificação em piso ou animal, que gera os eventos do ciclo.
+- `pmz3d/radar.py`: relatório do radar HLK-LD2450 (30 bytes, 256000 baud), comandos de
+  configuração e alvo no corredor. A convenção de sinal está em `docs/hardware.md`.
 - `pmz3d/lote.py` e `pmz3d/simulador.py`: liga o ciclo aos registros de gravação e testa
   cenários do campo com eventos simulados (inclusive sem brinco).
 - `pmz3d/adc.py` e `pmz3d/bateria.py`: leitura da bateria pelo ADS1115 (I2C) e monitor em segundo

@@ -6,7 +6,7 @@ Dispositivos confirmados pelo usuário, com o papel de cada um no sistema.
 |---|---|---|---|
 | Arducam ToF (profundidade) | 3,5 W, modo 4 m | Nuvem de profundidade; gatilho por presença (`gatilho.py`) | Funcionando no Pi |
 | GXIVISION estéreo | Módulo USB de visão estéreo 3D 720P, lente dupla, 2560×720 a 30 fps, mesmo quadro sincronizado, linha de base ajustável, lente 3 mm / 90° | Nuvem estéreo; referência geométrica | Driver pendente (G-6) |
-| HLK-LD2450 | Radar de 24 GHz, detecção de corpo humano e trajetória, alcance de 8 m | Gatilho antecipado (aproximação) e trajetória; abre passagem | Driver pendente (G-4) |
+| HLK-LD2450 | Radar de 24 GHz, detecção de corpo humano e trajetória, alcance de 8 m, 256000 baud | Gatilho antecipado (aproximação); abre passagem quando há alvo no corredor | Decodificador e comandos prontos (`pmz3d/radar.py`), testados com o protocolo da documentação; falta testar com o sensor no Pi |
 | TOFSense-F2 | LiDAR, UART a 921600 baud | Detecta o piso entre animais (fronteira da fila) e confirma presença | Decodificador pronto (`pmz3d/lidar.py`), testado com o protocolo do exemplo do fabricante; falta testar com o sensor no Pi |
 | Fonkan FM-503 | Leitor UHF, 915–928 MHz, antena externa de 5 dBi (decidido) | Identificação por brinco RFID, quando o animal tem brinco | Driver pendente (G-3) |
 | Jetson Nano + ZED | — | Fora do M1 (adiado pelo usuário em 2026-12-01; muda a decisão C1 da equipe) | Fora do M1 |
@@ -51,3 +51,11 @@ O sistema precisa funcionar em locais onde os animais **não têm brinco RFID UH
 O decodificador segue o exemplo Raspberry Pi/UART do pacote TOF_Laser_Range_Sensor_demo
 (quadro de 16 bytes, cabeçalho 0x57, soma de verificação). O pacote não entra no repositório
 (código de terceiros). Confirmar que o modelo é o TOFSense-F2 antes de usar em campo.
+
+
+## Radar HLK-LD2450: convenção de sinal
+
+Coordenadas e velocidades são magnitude com sinal: bit 15 ligado = positivo. A biblioteca
+csRon/HLK-LD2450 converte esse bit ao contrário; `pmz3d/radar.py` segue a convenção do fabricante
+(conferida em guias de protocolo, pois o PDF do fabricante não pôde ser lido aqui). Antes de
+usar em campo, confirmar com um alvo conhecido à frente do sensor: y deve sair positivo.

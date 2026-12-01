@@ -117,3 +117,9 @@ BATERIA_DESLIGA_SO = (
     False  # ao cortar por bateria baixa, também desliga o Raspberry (8.7); decidir antes de ligar
 )
 BATERIA_INTERVALO_S = 5.0  # período de leitura da bateria
+
+# ---------- radar HLK-LD2450 (protocolo da documentação do fabricante; ver pmz3d/radar.py) ----------
+
+RADAR_BAUD = 256000  # padrão do LD2450 (a biblioteca csRon usa o mesmo valor)
+RADAR_ALCANCE_MM = 8000  # alcance de detecção do sensor (especificação)
+RADAR_CORREDOR_MEIA_LARGURA_MM = 1000  # PROPOSTO: alvo com |x| acima disto fica fora do corredor

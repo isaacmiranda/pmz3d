@@ -221,3 +221,5 @@ Os animais podem não ter brinco RFID UHF. O sistema tem de gravar e validar pas
 - Parsers do LD2450 e da GXIVISION: sem protocolo do fabricante (o LD2450 e a GXIVISION não vieram com biblioteca).
 - Integração de LiDAR, radar e RFID no servidor: os eventos existem, mas falta a fonte de sensores no Pi.
 - Verificar o `atualizar.sh` no Pi real.
+
+- **Radar HLK-LD2450 (G-4):** `pmz3d/radar.py` decodifica o relatório de alvos (30 bytes, convenção de sinal do fabricante), monta os comandos de configuração e gera eventos de alvo no corredor. Testes em `tests/test_radar.py`. Falta testar com o sensor no Pi e confirmar o sinal de y com um alvo conhecido.
