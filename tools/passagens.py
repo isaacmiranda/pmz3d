@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Ferramentas para ler as passagens gravadas pelo PMZ3D.
+
+Uso:
+  python3 tools/passagens.py listar  RAIZ                       # lista as passagens
+  python3 tools/passagens.py indice  RAIZ -o indice.csv [-p pesagens.csv]
+  python3 tools/passagens.py nuvens  PASTA -o SAIDA [--passo 2]  # uma nuvem .npz por quadro
+
+RAIZ é a pasta de capturas (por padrão ~/tof_capturas). Cada passagem tem
+metadata.json (manifesto), profundidade_uint16.bin e, se existir,
+confianca_float32.bin. Os arquivos são lidos como sequência de quadros.
+
+Não depende da câmera: roda no PC, numa cópia dos dados.
+"""
+
+import argparse
+import csv
+import json
+import math
+import os
+import sys
+
+import numpy as np
+
+ARQ_META = "metadata.json"
+ARQ_PROF = "profundidade_uint16.bin"
+ARQ_CONF = "confianca_float32.bin"
+FOV_H_DEG = 62.8  # aproximado; ver calibracao no manifesto
+FOV_V_DEG = 37.9
+
+
+def _ler_meta(pasta):
+    for nome in (ARQ_META, "sessao.json"):  # sessao.json: primeiras gravações, formato antigo
+        p = os.path.join(pasta, nome)
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                return json.load(f), nome
+    return None, None
+
+
+def passagens(raiz):
+    """Gera (pasta, manifesto) para cada passagem encontrada em RAIZ."""
+    def e_passagem(d):
+        return any(os.path.exists(os.path.join(d, n)) for n in (ARQ_META, "sessao.json", ARQ_PROF))
+
+    for nome in sorted(os.listdir(raiz)):
+        d = os.path.join(raiz, nome)
+        if not os.path.isdir(d):
+            continue
+        candidatos = [d] if e_passagem(d) else [os.path.join(d, s) for s in sorted(os.listdir(d))]
+        for c in candidatos:
+            if os.path.isdir(c) and e_passagem(c):
+                meta, _ = _ler_meta(c)
+                yield c, meta or {}
+
+
+def carregar(pasta):
+    """Devolve (manifesto, profundidade[N,h,w] uint16 mm, confiança[N,h,w] float32 ou None)."""
+    meta, origem = _ler_meta(pasta)
+    if meta is None:
+        raise FileNotFoundError(f"sem manifesto em {pasta}")
+    if origem == "sessao.json":
+        forma = meta["profundidade"]["forma"]
+        prof_info = {"forma": forma}
+        conf_existe = os.path.exists(os.path.join(pasta, ARQ_CONF))
+    else:
+        forma = meta["sensor"]["forma"]
+        conf_existe = meta["sensor"]["confianca"] is not None
+    h, w = forma
+    prof = np.fromfile(os.path.join(pasta, ARQ_PROF), dtype="<u2").reshape(-1, h, w)
+    conf = None
+    if conf_existe:
+        conf = np.fromfile(os.path.join(pasta, ARQ_CONF), dtype="<f4").reshape(-1, h, w)
+    return meta, prof, conf
+
+
+def _linha_indice(pasta, meta, pesos):
+    if meta.get("evento"):   # formato novo
+        ev, cap = meta["evento"], meta["captura"]
+        id_animal, origem = ev["id_animal"], ev["origem_gatilho"]
+        inicio, quadros, perdidos = ev["inicio"], cap["quadros_salvos"], cap["quadros_perdidos"]
+    else:                    # formato antigo (sessao.json)
+        id_animal, origem = "UNKNOWN", "DESCONHECIDA"
+        inicio, quadros = meta.get("iniciada"), meta.get("quadros")
+        perdidos = meta.get("quadros_perdidos")
+    peso = pesos.get(id_animal) if id_animal != "UNKNOWN" else None
+    return {
+        "pasta": os.path.relpath(pasta),
+        "inicio": inicio,
+        "id_animal": id_animal,
+        "origem_gatilho": origem,
+        "quadros": quadros,
+        "quadros_perdidos": perdidos,
+        "peso_kg": "" if peso is None else peso,
+        "associacao": "" if peso is None else "rfid",
+    }
+
+
+def ler_pesagens(caminho):
+    """Pesagens por id_animal. Colunas: id_animal,data,hora,peso_kg,responsavel."""
+    pesos = {}
+    with open(caminho, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            pesos[r["id_animal"]] = float(r["peso_kg"].replace(",", "."))
+    return pesos
+
+
+def cmd_listar(a):
+    for pasta, meta in passagens(a.raiz):
+        q = (meta.get("captura") or {}).get("quadros_salvos", meta.get("quadros"))
+        print(f"{os.path.relpath(pasta, a.raiz)}\tquadros={q}")
+
+
+def cmd_indice(a):
+    pesos = ler_pesagens(a.pesagens) if a.pesagens else {}
+    linhas = [_linha_indice(p, m, pesos) for p, m in passagens(a.raiz)]
+    campos = ["pasta", "inicio", "id_animal", "origem_gatilho", "quadros",
+              "quadros_perdidos", "peso_kg", "associacao"]
+    with open(a.saida, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=campos)
+        w.writeheader()
+        w.writerows(linhas)
+    print(f"{len(linhas)} passagens em {a.saida}")
+
+
+def cmd_nuvens(a):
+    meta, prof, conf = carregar(a.pasta)
+    h, w = prof.shape[1:]
+    fx = (w / 2) / math.tan(math.radians(FOV_H_DEG / 2))
+    fy = (h / 2) / math.tan(math.radians(FOV_V_DEG / 2))
+    cx, cy = (w - 1) / 2, (h - 1) / 2
+    os.makedirs(a.saida, exist_ok=True)
+    us, vs = np.meshgrid(np.arange(0, w, a.passo), np.arange(0, h, a.passo))
+    for k in range(prof.shape[0]):
+        z = prof[k, ::a.passo, ::a.passo].astype(np.float32)
+        ok = z > 0
+        x = (us - cx) * z / fx
+        y = (vs - cy) * z / fy
+        xyz = np.stack([x[ok], y[ok], z[ok]], axis=1).astype(np.float32)
+        extra = {}
+        if conf is not None:
+            extra["confianca"] = conf[k, ::a.passo, ::a.passo][ok].astype(np.float32)
+        np.savez_compressed(os.path.join(a.saida, f"nuvem_{k:05d}.npz"), xyz=xyz, **extra)
+    print(f"{prof.shape[0]} nuvens em {a.saida} (intrínsecas aproximadas)")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("listar")
+    p.add_argument("raiz", nargs="?", default=os.path.expanduser("~/tof_capturas"))
+    p.set_defaults(fn=cmd_listar)
+
+    p = sub.add_parser("indice")
+    p.add_argument("raiz", nargs="?", default=os.path.expanduser("~/tof_capturas"))
+    p.add_argument("-o", "--saida", default="indice.csv")
+    p.add_argument("-p", "--pesagens", help="CSV de pesagens (id_animal,data,hora,peso_kg,responsavel)")
+    p.set_defaults(fn=cmd_indice)
+
+    p = sub.add_parser("nuvens")
+    p.add_argument("pasta")
+    p.add_argument("-o", "--saida", required=True)
+    p.add_argument("--passo", type=int, default=2)
+    p.set_defaults(fn=cmd_nuvens)
+
+    a = ap.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

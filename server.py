@@ -40,6 +40,7 @@ import threading
 import time
 import warnings
 from collections import deque
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
@@ -51,6 +52,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_VISUAL = os.path.join(HERE, "visual.json")  # orientação e filtro escolhidos na página
 ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint16 (mm)
 ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
+ARQ_META = "metadata.json"             # manifesto da passagem (formato do documento de ideia, 8.5)
+VERSAO_SOFTWARE = "pmz3d-0.3"
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
 PREVIEW_FPS = 10                    # teto da pré-visualização enviada ao navegador
@@ -121,6 +124,27 @@ def orientar(a, vw):
     if vw["fv"]:
         b = b[::-1, :]
     return np.ascontiguousarray(b)
+
+
+def _e_sessao(d):
+    return any(os.path.exists(os.path.join(d, n)) for n in (ARQ_META, "sessao.json", ARQ_PROF))
+
+
+def _ler_meta(d):
+    """Manifesto da sessão; aceita também o sessao.json das primeiras gravações."""
+    for nome in (ARQ_META, "sessao.json"):
+        p = os.path.join(d, nome)
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return None
+    return None
+
+
+def _iso(t):
+    return datetime.fromtimestamp(t).astimezone().isoformat(timespec="milliseconds")
 
 
 def _ponto(d, fx, fy):
@@ -373,7 +397,7 @@ class TofCamera:
             if self.rec is not None:
                 return False  # gravação manual em curso: não abre outra
         try:
-            self.start()
+            self.start(origem="GATILHO_PRESENCA")
         except RuntimeError as e:
             print("gatilho: não abriu sessão:", e, flush=True)
             return False
@@ -498,30 +522,60 @@ class TofCamera:
         with self.lock:
             perdidos = rec["perdidos"]
             erro = rec["erro"]
-        forma = rec["forma"]
-        meta = {
-            "sessao": rec["name"],
-            "alcance": self.range,
-            "iniciada": rec["started"],
-            "encerrada": time.time(),
-            "quadros": len(rec["frames"]),
-            "quadros_max": rec["max"],
-            "quadros_perdidos": perdidos,
-            "erro": erro,
-            # arquivos binários sequenciais: o quadro k começa em k * h * w * itemsize
-            "profundidade": {"arquivo": ARQ_PROF, "dtype": "uint16", "unidade": "mm",
-                             "forma": forma,
-                             "obs": "quadro bruto do sensor, sem orientação nem média"},
-            "confianca": ({"arquivo": ARQ_CONF, "dtype": "float32", "forma": forma}
-                          if forma and os.path.exists(os.path.join(rec["dir"], ARQ_CONF))
-                          else None),
-            "frames": rec["frames"],
-        }
+        meta = self._manifesto(rec, perdidos, erro, time.time())
         try:
-            with open(os.path.join(rec["dir"], "sessao.json"), "w", encoding="utf-8") as f:
+            with open(os.path.join(rec["dir"], ARQ_META), "w", encoding="utf-8") as f:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
         except OSError as e:
-            print("erro ao gravar sessao.json:", e, flush=True)
+            print("erro ao gravar metadata.json:", e, flush=True)
+
+    def _manifesto(self, rec, perdidos, erro, fim):
+        frames = rec["frames"]
+        forma = rec["forma"]
+        dur = fim - rec["started"]
+        tem_conf = os.path.exists(os.path.join(rec["dir"], ARQ_CONF))
+        arquivos = [{"nome": n, "bytes": os.path.getsize(os.path.join(rec["dir"], n))}
+                    for n in sorted(os.listdir(rec["dir"])) if n != ARQ_META]
+        return {
+            "versao_formato": 1,
+            "versao_software": VERSAO_SOFTWARE,
+            "evento": {
+                "epc": None,                    # leitura RFID: ainda não integrada
+                "id_animal": "UNKNOWN",
+                "origem_gatilho": rec["origem"],  # MANUAL, FOTO ou GATILHO_PRESENCA
+                "inicio": rec["inicio_iso"],
+                "fim": _iso(fim),
+            },
+            "captura": {
+                "quadros_salvos": len(frames),
+                "quadros_max": rec["max"],
+                "quadros_perdidos": perdidos,
+                "fps_efetivo": round(len(frames) / dur, 2) if frames and dur > 0 else None,
+                "erro": erro,
+            },
+            "sensor": {
+                "tipo": "ToF Arducam",
+                "alcance_mm": self.range,
+                "forma": forma,
+                # arquivos sequenciais: o quadro k começa no byte k * h * w * itemsize
+                "profundidade": {"arquivo": ARQ_PROF, "dtype": "uint16",
+                                 "unidade": "mm (a confirmar com objeto de distância conhecida)"},
+                "confianca": ({"arquivo": ARQ_CONF, "dtype": "float32",
+                               "unidade": "não documentada"} if tem_conf else None),
+            },
+            "calibracao": {"fov_h_deg": FOV_H_DEG, "fov_v_deg": FOV_V_DEG,
+                           "intrinsecas": "aproximadas, não calibradas",
+                           "altura_portico_m": None},
+            "dados": "brutos: orientação e média temporal não são aplicadas",
+            "vista_na_captura": rec["vista"],
+            "piso_vazio_definido": rec["piso_vazio"],
+            "gatilho": {"pre_s": PRE_S, "saida_s": SAIDA_S,
+                        "debounce_quadros": GATILHO_DEBOUNCE, "passo": GATILHO_PASSO},
+            "validade": {"animal_inteiro_no_quadro": None, "passagem_valida": None},
+            "associacao_peso": {"peso_kg": None, "metodo": None},
+            "arquivos": arquivos,
+            "frames": frames,
+        }
 
     # ---------- visualização: orientação, média, referência ----------
 
@@ -560,28 +614,37 @@ class TofCamera:
 
     # ---------- comandos (chamados pelo servidor HTTP) ----------
 
-    def start(self, max_frames=None):
+    def start(self, max_frames=None, origem="MANUAL"):
         if shutil.disk_usage(self.out_dir).free < MIN_FREE_BYTES:
             raise RuntimeError("pouco espaço livre no disco (mínimo 200 MB)")
         with self.lock:
             if self.rec is not None:
                 raise RuntimeError("já existe uma gravação em andamento")
-            name = time.strftime("%Y%m%d_%H%M%S")
-            d = os.path.join(self.out_dir, name)
+            agora = time.time()
+            dia = time.strftime("%Y-%m-%d", time.localtime(agora))
+            base = "ID_UNKNOWN_" + time.strftime("%Y%m%d_%H%M%S", time.localtime(agora)) + \
+                f"_{int(agora * 1000) % 1000:03d}"
+            pasta_dia = os.path.join(self.out_dir, dia)
+            os.makedirs(pasta_dia, exist_ok=True)
+            d = os.path.join(pasta_dia, base)
             n = 1
-            while os.path.exists(d):  # duas sessões no mesmo segundo
-                d = os.path.join(self.out_dir, f"{name}_{n}")
+            while os.path.exists(d):  # duas passagens no mesmo milissegundo
+                d = os.path.join(pasta_dia, f"{base}_{n}")
                 n += 1
             os.makedirs(d)
             self.rec = {
-                "name": os.path.basename(d),
+                "name": f"{dia}/{os.path.basename(d)}",
                 "dir": d,
+                "origem": origem,
                 "max": max_frames,
                 "count": 0,      # quadros colocados na fila
                 "salvos": 0,     # quadros já escritos no disco
                 "perdidos": 0,   # descartados por fila cheia
                 "frames": [],    # só a thread de gravação mexe aqui
-                "started": time.time(),
+                "started": agora,
+                "inicio_iso": _iso(agora),
+                "vista": dict(self.view),
+                "piso_vazio": self.ref is not None,
                 "erro": None,
                 "fdep": None,    # arquivos da sessão, abertos pela thread de gravação
                 "fconf": None,
@@ -664,26 +727,31 @@ class TofCamera:
         with self.lock:
             atual = None if self.rec is None else self.rec["name"]
         out = []
-        for name in sorted(os.listdir(self.out_dir), reverse=True):
-            d = os.path.join(self.out_dir, name)
-            if not os.path.isdir(d):
-                continue
+
+        def add(nome, d):
             arquivos = 0
             total = 0
             for e in os.scandir(d):
                 if e.is_file():
                     arquivos += 1
                     total += e.stat().st_size
-            quadros = None
-            meta = os.path.join(d, "sessao.json")
-            if os.path.exists(meta):
-                try:
-                    with open(meta, encoding="utf-8") as f:
-                        quadros = json.load(f).get("quadros")
-                except (OSError, ValueError):
-                    pass
-            out.append({"nome": name, "arquivos": arquivos, "bytes": total,
-                        "quadros": quadros, "gravando": name == atual})
+            meta = _ler_meta(d) or {}
+            quadros = (meta.get("captura") or {}).get("quadros_salvos", meta.get("quadros"))
+            out.append({"nome": nome, "arquivos": arquivos, "bytes": total,
+                        "quadros": quadros, "gravando": nome == atual})
+
+        # passagens ficam em AAAA-MM-DD/<passagem>; as primeiras gravações estão na raiz
+        for nome in sorted(os.listdir(self.out_dir), reverse=True):
+            d = os.path.join(self.out_dir, nome)
+            if not os.path.isdir(d):
+                continue
+            if _e_sessao(d):
+                add(nome, d)
+                continue
+            for sub in sorted(os.listdir(d), reverse=True):
+                sd = os.path.join(d, sub)
+                if os.path.isdir(sd) and _e_sessao(sd):
+                    add(f"{nome}/{sub}", sd)
         return out
 
     def safe_path(self, rel):
@@ -777,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         try:
             if path == "/api/foto":
-                return self._json({"sessao": self.cam.start(max_frames=1)})
+                return self._json({"sessao": self.cam.start(max_frames=1, origem="FOTO")})
             if path == "/api/gravar/iniciar":
                 return self._json({"sessao": self.cam.start()})
             if path == "/api/gravar/parar":
