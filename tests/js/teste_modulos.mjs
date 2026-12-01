@@ -46,5 +46,9 @@ for (const [id, e] of Object.entries(cache)) {
   }
 }
 await new Promise((r) => setTimeout(r, 50));
+// os botões precisam estar ligados depois do carregamento
+const ligados = ["foto", "ini", "par", "ref", "gira", "modo-exib"].filter(
+  (id) => typeof (cache[id]?.onclick ?? cache[id]?.onchange) !== "function");
+if (ligados.length) erros.push("sem handler: " + ligados.join(", "));
 console.log(erros.length ? "ERROS:\n  " + erros.join("\n  ") : "ok: módulos carregam e handlers executam sem erro");
 process.exit(erros.length ? 1 : 0);

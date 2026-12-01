@@ -45,9 +45,32 @@ export function imagemAtual(ativa3d) {
   if (MODOS[modo].video) {
     img.src = "/stream.mjpg?" + t;
   } else {
-    img.removeAttribute("src");
-    img.src = "/api/instantaneo.jpg?" + t;
+    trocaComFade(img, "/api/instantaneo.jpg?" + t);
   }
+}
+
+/**
+ * Troca a imagem sem piscar: a nova é carregada fora da tela e só então aparece,
+ * com uma transição suave. Evita o quadro vazio ou parcial entre uma foto e outra.
+ */
+function trocaComFade(img, url) {
+  if (!img.getAttribute("src")) {
+    img.src = url; // primeira imagem: não há o que esmaecer
+    return;
+  }
+  const nova = new Image();
+  nova.onload = () => {
+    img.style.transition = "opacity 0.3s ease";
+    img.style.opacity = "0.4";
+    setTimeout(() => {
+      img.src = nova.src;
+      img.style.opacity = "1";
+    }, 150);
+  };
+  nova.onerror = () => {
+    img.style.opacity = "1"; // falhou: mantém a última imagem boa
+  };
+  nova.src = url;
 }
 
 /** Agenda as atualizações do modo atual. `acoes` traz uma função por tipo de atualização. */

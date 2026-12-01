@@ -233,3 +233,8 @@ export async function acao(url, texto) {
   atualizaStatus();
   atualizaSessoes();
 }
+
+// ---------- botões de captura ----------
+$("foto").onclick = () => acao("/api/foto", "Foto salva");
+$("ini").onclick = () => acao("/api/gravar/iniciar", "Gravação iniciada");
+$("par").onclick = () => acao("/api/gravar/parar", "Parando gravação");
