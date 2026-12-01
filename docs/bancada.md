@@ -49,7 +49,28 @@ python3 tools/sondagem.py rfid /dev/ttyACM0 --segundos 20 --configura
 - Dois brincos juntos: anote se ambos são lidos (leitura multi-tag).
 - **Não ligar o leitor sem antena conectada** (o driver recusa, mas confira o cabo).
 
-## 4. Integração (depois dos três sensores)
+## 4. Câmera estéreo GXIVISION
+
+Duas tarefas, nesta ordem:
+
+**a) Confirmar o JPEG bruto.** Com a câmera conectada, ler um quadro com
+`cv2.CAP_PROP_CONVERT_RGB = 0` e verificar se o retorno começa com `FF D8` (SOI) e termina com `FF D9`
+(EOI). Se sim, `pmz3d/estereo_gravacao.py` (FonteJpegBruto) está correto: anotar o tamanho médio de um
+par e registrar a qualidade do MJPEG (tabela de quantização). Se não, a gravação precisa de ajuste
+(ver `docs/estereo.md`).
+
+**b) Calibrar a unidade.** Fotografar o tabuleiro de 9×6 cantos internos em várias posições, com as
+duas lentes, em pastas `esq/` e `dir/` com os mesmos nomes de arquivo, e rodar:
+
+```bash
+python3 tools/calibra_estereo.py esq dir --quadrado-mm <lado real do quadrado> --saida calibracao_estereo.json
+```
+
+Conferir a linha de base (|T|) contra `GXIVISION_BASELINE_MM` (160 mm, decidido). Se não bater,
+ajustar a linha de base do módulo ou corrigir a constante antes de gravar passagens.
+Medir o RMS da calibração: valores acima de cerca de 1 px indicam fotos ruins ou tabuleiro torto.
+
+## 5. Integração (depois dos três sensores)
 
 Com cada sensor validado sozinho, ligar `SENSORES_HABILITADOS = True` no ambiente de teste,
 sem gravação, e conferir pelo painel: alvo, piso e leitura RFID aparecem como eventos, e
@@ -65,3 +86,5 @@ a passagem abre e fecha no tempo esperado (5 s sem atividade, `SAIDA_CICLO_S`).
 | Alcance útil e curral vizinho | `RADAR_CORREDOR_MEIA_LARGURA_MM` | `pmz3d/config.py` |
 | Alcance de leitura RFID e EIRP | `RFID_POTENCIA_DBM` | `pmz3d/config.py` |
 | Tempo de saída sem atividade | `SAIDA_CICLO_S` | `pmz3d/config.py` |
+| Linha de base real da unidade | `GXIVISION_BASELINE_MM` | `pmz3d/config.py` |
+| Formato do JPEG bruto da câmera | `FonteJpegBruto` | `docs/estereo.md` |

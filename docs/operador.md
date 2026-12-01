@@ -39,6 +39,7 @@ O painel **Operação** lista alertas. O que fazer:
 | Pouco espaço em disco | Conecte um SSD ou apague passagens já transferidas (`tools/retencao.py`). |
 | Raspberry quente | Melhore a ventilação do gabinete. |
 | Câmera sem quadros | Confira o cabo da câmera e reinicie o servidor. |
+| Sensor X sem dados há N s (ou não enviou dados) | O sensor parou de responder. Confira o cabo e a porta; sem o sensor, o ciclo do lote não abre passagens por ele. |
 | Última passagem perdeu quadros | Confira o disco; se persistir, avise a equipe. |
 
 ## Conferir a pesagem
@@ -54,6 +55,12 @@ python3 tools/pesagem.py conferir  /caminho/das/capturas 2026-12-01/ID_UNKNOWN_x
   horário que ainda precisam de conferência.
 - **conferir** registra o seu nome na passagem. Animal sem brinco RFID sempre precisa de
   conferência: a associação é só por horário.
+
+## Câmera estéreo
+
+A câmera estéreo grava os quadros para o treino. Não há nada para o operador ajustar: a gravação
+acompanha a passagem e aparece no manifesto (`estereo.quadros`). Não desligue a câmera durante uma
+passagem.
 
 ## Desligar com segurança
 

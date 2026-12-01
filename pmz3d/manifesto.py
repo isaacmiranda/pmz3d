@@ -12,6 +12,7 @@ from .config import (
     ARQ_CONF,
     ARQ_META,
     ARQ_PROF,
+    ESTEREO_ARQ,
     FOV_H_DEG,
     FOV_V_DEG,
     GATILHO_DEBOUNCE,
@@ -145,7 +146,15 @@ def montar(rec, perdidos, erro, fim, alcance_mm):
             "passo": GATILHO_PASSO,
         },
         "ciclo": ciclo,  # None para passagens fora do controlador do lote
-        "estereo": {"baseline_mm": GXIVISION_BASELINE_MM},
+        "estereo": {
+            "baseline_mm": GXIVISION_BASELINE_MM,
+            # quadros estéreo gravados nesta passagem (0 ou None: a câmera estéreo não estava ligada)
+            "quadros": rec.get("estereo_quadros"),
+            "formato": "EST1 (JPEG lado a lado, sem recodificação)"
+            if rec.get("estereo_quadros")
+            else None,
+            "arquivo": ESTEREO_ARQ if rec.get("estereo_quadros") else None,
+        },
         "validade": validade(rec, len(frames)),
         "associacao_peso": {"peso_kg": None, "metodo": None},
         "arquivos": arquivos,

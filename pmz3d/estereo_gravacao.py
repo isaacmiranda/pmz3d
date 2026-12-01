@@ -35,6 +35,7 @@ class GravacaoEstereo:
             ts, jpg = item
             self._escritor.escreve(ts, jpg)
             self.quadros += 1
+            rec["estereo_quadros"] = self.quadros  # o manifesto da passagem registra a contagem
 
     def _fecha_atual(self):
         if self._escritor is not None:

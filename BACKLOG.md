@@ -6,7 +6,7 @@ Revisado em 2026-12-01 contra o código e os commits (última revisão: commit d
 
 **Prioridade:** P0 bloqueia a coleta em campo; P1 necessário para o M1; P2 desejável; P3 do M2.
 
-Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 221 testes, todos passando.
+Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 222 testes, todos passando.
 
 ## 1. Decisões (todas as perguntas de 2026-12-01 foram respondidas)
 
@@ -51,7 +51,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | C-7 | Retenção manual | ✅ | P2 | `tools/retencao.py`; sem apagar automático (decisão 16). |
 | C-8 | Verificação periódica dos `.gz` | ⬜ | P2 | CRC32 já é conferido na compactação; falta rotina periódica. |
 | C-9 | Índice diário | 🟡 | P1 | `tools/pesagem.py indice` cria o índice de pesagem; o índice geral de passagens não existe. |
-| C-10 | Quadros estéreo no formato B | ✅ | P1 | Um `estereo.bin` por passagem, com índice. Sem recodificação. Testado com queda de energia simulada. |
+| C-10 | Quadros estéreo no formato B | ✅ | P1 | Um `estereo.bin` por passagem, com índice. Sem recodificação. Testado com queda de energia simulada. Contagem registrada no manifesto (`estereo.quadros`). |
 | C-11 | Extração dos quadros no PC | ✅ | P2 | `tools/estereo.py listar/extrair/video`. MP4 só no PC, com ffmpeg. |
 
 ## 4. Calibração e qualidade dos dados
@@ -159,26 +159,25 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 
 ## Próximos passos
 
-1. **Na VM:** nada crítico pendente. Opcional: C-1 (nome da pasta com EPC), T-3 (cobertura) e a tela de conferência de pesagem.
-2. **No Pi, com você:** Q-1 (focal), C-2 (orçamento por passagem), M-1 a M-3 (FPS e perdas), SSD real (C-5), fonte nova (E-6) e O-1.
-3. **Na bancada, com os sensores:** `docs/bancada.md`, em ordem: LiDAR, radar (sinal de y), RFID (potência e Anatel).
-4. **Decisões pendentes:** D-B, D-C e Q-2.
+### O que ainda dá para fazer na VM
 
-## Repositório de referência GXIVISION (estudo, 2026-12-01)
+1. **Associação por horário em `tools/passagens.py`.** Hoje só associa por brinco; `tools/pesagem.py` já faz as duas formas. Unificar as ferramentas evita dois jeitos de cruzar os dados.
+2. **Tela de conferência de pesagem na página.** Hoje o operador confere pela linha de comando. Precisa de rota, tela e teste.
+3. **Nome da pasta com o EPC (C-1).** O nome da pasta é decidido na abertura, antes de a leitura RFID acontecer. Opção recomendada: manter `ID_UNKNOWN` na pasta e registrar o EPC no manifesto (já é feito). Renomear a pasta depois de fechar exige cuidado com a thread de escrita, por isso não recomendo.
+4. **Cobertura de testes (T-3).** Instalar `coverage` e medir por módulo. Precisa de uma decisão: instalar no ambiente da VM (ação fora do repositório).
+5. **Correções no `ideia.md` (X-2).** Arquivo seu e não rastreado: só altero com autorização.
 
-Fonte: github.com/Mike-chunsheng/GXIVISION-BinocularCamera, branch `master` (arquivos grandes em Git LFS, baixados pela API do LFS). Pontos que mudam o backlog:
+### Depende da câmera ou dos sensores
 
-- **Layout confirmado:** quadro 2560×720 lado a lado, lentes de 1280×720 (`StereoCapture/cap.py`).
-- **Tamanho medido:** cada lente em JPEG pesa cerca de 198 kB (qualidade 95). Par de ~400 kB; o SSD recomendado passa a 512 GB para duas sessões (ver `docs/dimensionamento_ssd.md`).
-- **Calibração é por unidade:** a matriz da câmera, a distorção e a translação `T` (baseline de cerca de 86 mm no exemplo) são do módulo deles. **A nossa unidade precisa de calibração própria** com o tabuleiro `02-Binocular camera calibration board.jpg`. A linha de base de 160 mm que gravamos só vale se a unidade estiver nessa configuração (Q-5 precisa de conferência, 🔧).
-- **Dependência confirmada no Pi:** o OpenCV 4.10 do Pi tem `cv2.ximgproc` (filtro guiado e WLS do `DepthMap-SGBM/main.py`).
-- **Parâmetros de referência para estudo:** SGBM com `numDisparities=128`, `blockSize=3`, filtro WLS com λ=80000, e filtro guiado (raio 8, eps 1000). Usar como ponto de partida, não como valor final.
-- **Pendência nova (P1):** calibrar a unidade com o tabuleiro e conferir a linha de base (T) contra os 160 mm.
+- Confirmar `CAP_PROP_CONVERT_RGB = 0` (bancada 4a) e ligar a gravação estéreo ao servidor.
+- Calibrar a unidade GXIVISION (bancada 4b) e conferir a linha de base.
+- Medir tamanho do par, FPS e perdas no Pi (M-1 a M-3, C-2).
+- Sensores: `docs/bancada.md`, na ordem: LiDAR, radar (sinal de y), RFID (potência e Anatel).
+- Provisionamento num cartão novo (O-1) e SSD real (C-5).
 
-## Avanço sem hardware (2026-12-01, rodada estéreo)
+### Decisões que são suas
 
-- Formato B implementado (`pmz3d/estereo_arquivo.py`) e ligado à passagem (`pmz3d/estereo_gravacao.py`), com fonte de JPEG bruto ainda não verificada.
-- Extração por lente para treino (`tools/estereo.py`), com PNG por padrão.
-- Calibração por tabuleiro (`tools/calibra_estereo.py`), testada com tabuleiro sintético.
-- Medido: sensibilidade do casamento estéreo à compressão JPEG (teste sintético, em `docs/dimensionamento_ssd.md`).
-- Confirmado pelo repositório de referência: tabuleiro 9×6, layout lado a lado, OpenCV do Pi com `ximgproc`.
+- D-B e D-C (eixo da lente e potência do RFID).
+- Q-2 (unidade da confiança).
+- X-2 (`ideia.md`).
+- F-1 (desligar o SO com bateria baixa).

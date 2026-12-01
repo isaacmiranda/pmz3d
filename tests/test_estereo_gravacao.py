@@ -112,3 +112,32 @@ class FonteBrutaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ManifestoEstereoTest(unittest.TestCase):
+    def test_manifesto_registra_contagem_estereo(self):
+        import tempfile as tf
+
+        from pmz3d import manifesto
+
+        pasta = tf.mkdtemp()
+        try:
+            g = FakeGravador(pasta)
+            gr = GravacaoEstereo(
+                FonteFake([(0.0, b"\xff\xd8a\xff\xd9"), (0.033, b"\xff\xd8b\xff\xd9")]), g
+            )
+            g.abre("p1")
+            gr.passo()
+            gr.passo()
+            from pmz3d.gravador import _novo_registro
+
+            rec = _novo_registro(
+                g.rec["dir"], "2026-12-01", "GATILHO_PRESENCA", True, None, 0.0, {}, False
+            )
+            rec["estereo_quadros"] = gr.quadros
+            m = manifesto.montar(rec, 0, None, 1.0, 4000)
+            self.assertEqual(m["estereo"]["quadros"], 2)
+            self.assertEqual(m["estereo"]["arquivo"], "estereo.bin")
+            gr.fecha()
+        finally:
+            shutil.rmtree(pasta, ignore_errors=True)

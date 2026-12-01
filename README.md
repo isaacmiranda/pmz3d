@@ -41,7 +41,7 @@ A câmera roda num processo próprio. Isso é necessário porque o SDK segura o 
 | Arducam ToF (240 × 180, CSI) | Usada. Alcance de 4 m (ou 2 m com `--range 2000`). |
 | Cartão SD | Usado nos testes. Insuficiente para a gravação contínua prevista; ver [Desempenho medido](#desempenho-medido). |
 | SSD USB 3.0 | Previsto para o M1; ainda não testado. |
-| GXIVISION (estéreo), radar, LiDAR, RFID | Previstos; ainda não integrados. |
+| GXIVISION (estéreo), radar, LiDAR, RFID | Protocolos e gravação prontos e testados na VM; ainda não integrados à câmera e aos sensores. |
 
 ## Estrutura do repositório
 
@@ -270,7 +270,7 @@ dependem de sensores que não foram integrados:
   consumidora. Desligado por padrão (`SENSORES_HABILITADOS`): com a opção ligada, o gatilho visual
   é desligado, porque os dois abririam passagens em paralelo.
 - `pmz3d/estereo.py`: captura da GXIVISION (2560×720, lentes lado a lado) e conferência da
-  defasagem entre as lentes (A-7). Ainda não grava os quadros estéreo na passagem.
+  defasagem entre as lentes (A-7). Ver `docs/estereo.md` para o fluxo completo.
 - `pmz3d/estereo_arquivo.py` e `pmz3d/estereo_gravacao.py`: gravação dos quadros estéreo em um
   arquivo por passagem (JPEG sem recodificar, índice recuperável). Ainda não ligado à câmera.
 - `tools/estereo.py`: extrai os quadros por lente (PNG ou JPEG); MP4 só com ffmpeg no PC.
