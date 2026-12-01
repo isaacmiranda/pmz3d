@@ -7,23 +7,25 @@
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <h1>Arducam ToF: profundidade ao vivo</h1>
-  <div class="pills">
+
+<header class="topo">
+  <h1>Arducam ToF</h1>
+  <div class="pills" role="status" aria-live="polite">
     <span class="pill" id="p-con">conectando…</span>
-    <span class="pill" id="p-fps">— fps</span>
-    <span class="pill" id="p-alc">alcance —</span>
+    <span class="pill" id="p-gravacao">—</span>
     <span class="pill" id="p-disco">disco —</span>
-    <label class="pill">exibição
-      <select id="modo-exib" aria-label="modo de exibição">
-        <option value="real">tempo real</option>
-        <option value="resumo">resumo (poupa o Pi)</option>
-      </select>
-    </label>
+    <span class="pill" id="p-alc">alcance —</span>
   </div>
+  <label class="exibicao">exibição
+    <select id="modo-exib" aria-label="modo de exibição">
+      <option value="real">tempo real</option>
+      <option value="resumo">resumo (poupa o Pi)</option>
+    </select>
+  </label>
 </header>
 
 <main class="grid">
+  <!-- coluna principal: a imagem e o que se faz com ela -->
   <section class="card">
     <div class="tabs" role="tablist">
       <button class="tab ativo" id="tab-img" type="button" role="tab" aria-selected="true">Imagem</button>
@@ -31,7 +33,7 @@
     </div>
 
     <div class="imgwrap" id="wrap">
-      <img id="prev" src="/stream.mjpg" alt="pré-visualização da profundidade">
+      <img id="prev" src="/stream.mjpg" alt="imagem de profundidade da cena">
       <div class="marca" id="marca" hidden></div>
       <div class="caixa" id="cal-caixa" hidden></div>
     </div>
@@ -43,23 +45,24 @@
         <button class="sec" id="reset" type="button">vista inicial</button>
         <span id="nuv-info"></span>
       </div>
-      <p class="dica">Arraste para girar, roda do mouse (ou pinça) para aproximar. Cor: vermelho = mais perto, azul = mais longe.</p>
+      <p class="dica">Arraste para girar. Roda do mouse ou pinça para aproximar. Vermelho = mais perto, azul = mais longe.</p>
     </div>
 
-    <div class="vista-ctrl">
-      <button class="sec" id="gira" type="button">↻ girar 90°</button>
-      <button class="sec" id="esp-h" type="button">espelhar ↔</button>
-      <button class="sec" id="esp-v" type="button">espelhar ↕</button>
-      <label>média de
+    <fieldset class="vista-ctrl">
+      <legend>Visualização</legend>
+      <button class="sec" id="gira" type="button">girar 90°</button>
+      <button class="sec" id="esp-h" type="button">espelhar horizontal</button>
+      <button class="sec" id="esp-v" type="button">espelhar vertical</button>
+      <label>média de quadros
         <select id="filtro" aria-label="média temporal de quadros">
-          <option value="1">1 quadro</option>
+          <option value="1">1 quadro (sem média)</option>
           <option value="3">3 quadros</option>
           <option value="5">5 quadros</option>
           <option value="9">9 quadros</option>
         </select>
       </label>
       <span class="ori" id="ori-txt"></span>
-    </div>
+    </fieldset>
 
     <div class="legenda" id="legenda">
       <span>0 mm</span>
@@ -68,38 +71,62 @@
     </div>
     <p class="dica" id="dica-img">Toque em um ponto da imagem para medir a distância dele.</p>
     <div class="leituras">
-      <div><span>centro: </span><b id="centro">—</b> <span>mm</span></div>
+      <div><span>centro da cena: </span><b id="centro">—</b> <span>mm</span></div>
       <div><span>ponto tocado: </span><b id="ponto">—</b></div>
     </div>
   </section>
 
-  <section class="card">
-    <h2>Captura</h2>
-    <div class="botoes">
-      <button id="foto" type="button">Foto</button>
-      <button id="ini" type="button">Gravar</button>
-      <button id="par" type="button">Parar</button>
-    </div>
-    <div class="rec" id="rec" hidden>
-      <span class="bola">●</span> <b>GRAVANDO</b> <span id="rec-tempo">00:00</span>
-      · <span id="rec-q">0</span> quadros<span id="rec-perd"></span> <span id="rec-taxa"></span>
-    </div>
-    <p id="msg" role="status" aria-live="polite"></p>
+  <!-- coluna lateral: o que se faz com a câmera, em ordem de uso -->
+  <aside class="lateral">
+    <section class="card">
+      <h2>Captura</h2>
+      <div class="botoes">
+        <button id="foto" type="button">Foto</button>
+        <button id="ini" type="button">Gravar</button>
+        <button id="par" type="button">Parar</button>
+      </div>
+      <div class="rec" id="rec" hidden>
+        <span class="bola">●</span> <b>GRAVANDO</b> <span id="rec-tempo">00:00</span>
+        · <span id="rec-q">0</span> quadros<span id="rec-perd"></span> <span id="rec-taxa"></span>
+      </div>
+      <p id="msg" role="status" aria-live="polite"></p>
+    </section>
 
-    <div class="presenca">
+    <section class="card">
       <h2>Presença</h2>
-      <p>Com a cena vazia, defina o piso como referência (use média de 5 ou mais quadros). Um objeto mais perto que o piso conta como presença.</p>
-      <p><span id="ref-txt">referência: não definida</span></p>
-      <p><span id="pres">—</span></p>
-      <button class="sec" id="ref" type="button">definir piso vazio</button>
-      <p style="margin-top:14px"><label><input type="checkbox" id="gat"> gravação automática quando houver presença</label></p>
-      <p class="dica" id="gat-txt">gatilho desligado</p>
-      <p class="dica">Com o gatilho ligado, cada passagem vira uma sessão: começa 1,5 s antes da presença e termina 2 s depois que ela sai.</p>
-    </div>
+      <ol class="passos">
+        <li id="passo-1"><b>Cena vazia:</b> deixe a área livre e defina o piso.
+          <span id="ref-txt">piso vazio: não definido</span>
+          <button class="sec" id="ref" type="button">definir piso vazio</button>
+        </li>
+        <li id="passo-2"><b>Confira a detecção:</b> <span id="pres">—</span></li>
+        <li id="passo-3"><b>Gravação automática:</b>
+          <label><input type="checkbox" id="gat"> ligar</label>
+          <span class="dica" id="gat-txt">desligada</span>
+        </li>
+      </ol>
+      <p class="dica">Ligada, cada passagem vira uma sessão: começa 1,5 s antes da presença e termina 2 s depois que ela sai.</p>
+    </section>
 
-    <div class="presenca">
-      <h2>Calibração</h2>
-      <p>Deite um objeto plano de tamanho conhecido (ex.: celular) a uma distância medida com régua, com a face voltada para a câmera. Informe o tamanho e a distância, em mm.</p>
+    <section class="card">
+      <h2>Operação</h2>
+      <dl class="stats">
+        <dt>espaço em disco</dt><dd id="o-disco">—</dd>
+        <dt>gravação restante</dt><dd id="o-horas">—</dd>
+        <dt>gravação agora</dt><dd id="o-taxa">—</dd>
+        <dt>última passagem</dt><dd id="o-ultima">—</dd>
+        <dt>quadros perdidos (total)</dt><dd id="o-perdidos">—</dd>
+        <dt>compactações pendentes</dt><dd id="o-compac">—</dd>
+        <dt>temperatura da CPU</dt><dd id="o-temp">—</dd>
+        <dt>memória livre</dt><dd id="o-ram">—</dd>
+      </dl>
+      <h3 class="subtitulo">Alertas</h3>
+      <ul id="alertas" class="alertas" aria-live="polite"></ul>
+    </section>
+
+    <details class="card avancado">
+      <summary>Calibração (avançado)</summary>
+      <p>Deite um objeto plano de tamanho conhecido (ex.: celular) a uma distância medida com régua, com a face voltada para a câmera.</p>
       <div class="cal-form">
         <label>largura (mm) <input id="cal-l" type="number" step="0.01" value="42"></label>
         <label>altura (mm) <input id="cal-a" type="number" step="0.01" value="28"></label>
@@ -111,32 +138,24 @@
       </div>
       <button class="sec" id="cal-go" type="button">calibrar</button>
       <pre id="cal-res" class="cal-res">sem calibração ainda</pre>
-    </div>
+    </details>
 
-    <h2 style="margin-top:18px">Estado</h2>
-    <dl class="stats">
-      <dt>quadros recebidos</dt><dd id="s-rec">—</dd>
-      <dt>taxa de quadros</dt><dd id="s-fps">—</dd>
-      <dt>fila para o disco</dt><dd id="s-fila">—</dd>
-      <dt>pontos na nuvem</dt><dd id="s-pts">—</dd>
-    </dl>
-    <h2 style="margin-top:18px">Operação</h2>
-    <dl class="stats">
-      <dt>espaço em disco</dt><dd id="o-disco">—</dd>
-      <dt>gravação restante</dt><dd id="o-horas">—</dd>
-      <dt>taxa de gravação agora</dt><dd id="o-taxa">—</dd>
-      <dt>temperatura da CPU</dt><dd id="o-temp">—</dd>
-      <dt>memória livre</dt><dd id="o-ram">—</dd>
-      <dt>última passagem</dt><dd id="o-ultima">—</dd>
-      <dt>quadros perdidos (total)</dt><dd id="o-perdidos">—</dd>
-      <dt>compactações pendentes</dt><dd id="o-compac">—</dd>
-    </dl>
-    <ul id="alertas" class="alertas" aria-live="polite"></ul>
-    <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida). Campo de visão usado para a nuvem é aproximado. As gravações guardam sempre o quadro bruto do sensor, sem orientação nem média.</p>
-  </section>
+    <details class="card avancado">
+      <summary>Detalhes técnicos</summary>
+      <dl class="stats">
+        <dt>taxa de quadros da câmera</dt><dd id="s-fps">—</dd>
+        <dt>quadros recebidos</dt><dd id="s-rec">—</dd>
+        <dt>fila para o disco</dt><dd id="s-fila">—</dd>
+        <dt>pontos na nuvem 3D</dt><dd id="s-pts">—</dd>
+      </dl>
+      <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida). O campo de visão da nuvem é aproximado. As gravações guardam sempre o quadro bruto do sensor.</p>
+    </details>
+  </aside>
 
+  <!-- rodapé: passagens gravadas -->
   <section class="card ses">
-    <h2>Sessões gravadas</h2>
+    <h2>Passagens gravadas</h2>
+    <p id="ses-resumo" class="resumo-ses"></p>
     <div id="ses"></div>
   </section>
 </main>
