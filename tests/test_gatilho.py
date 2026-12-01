@@ -1,0 +1,239 @@
+"""Testes da máquina de estados do gatilho e dos manifestos (sem câmera).
+
+Roda na VM: a câmera (ArducamDepthCamera) e o OpenCV são substituídos por
+dublês, então nada aqui toca hardware. Rode com:
+
+    /usr/bin/python3 -m unittest discover -s tests -v
+"""
+
+import json
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import types
+import unittest
+
+import numpy as np
+
+# ---------- dublês de cv2 e da câmera (antes de importar o servidor) ----------
+
+cv2_falso = types.ModuleType("cv2")
+cv2_falso.setNumThreads = lambda n: None
+cv2_falso.IMWRITE_JPEG_QUALITY = 1
+cv2_falso.COLORMAP_RAINBOW = 2
+cv2_falso.INTER_NEAREST = 0
+sys.modules.setdefault("cv2", cv2_falso)
+
+ac_falso = types.ModuleType("ArducamDepthCamera")
+for nome in ("ArducamCamera", "Connection", "FrameType", "Control", "DepthData"):
+    setattr(ac_falso, nome, type(nome, (), {}))
+sys.modules.setdefault("ArducamDepthCamera", ac_falso)
+
+RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, RAIZ)
+import server as S  # noqa: E402
+
+H, W = 180, 240
+FPS = 30
+
+
+def quadro(objeto):
+    """Piso a 2000 mm; com objeto, um bloco de ~11% da cena fica a 1000 mm."""
+    d = np.full((H, W), 2000.0, np.float32)
+    if objeto:
+        d[60:120, 80:160] = 1000.0
+    return d
+
+
+class Simulacao:
+    """Câmera sem hardware: mesmos caminhos de dados da thread de recepção."""
+
+    def __init__(self, pasta):
+        cam = S.TofCamera.__new__(S.TofCamera)
+        cam.out_dir = pasta
+        cam.save_png = False
+        cam.range = 4000
+        cam.lock = threading.Lock()
+        cam.cond = threading.Condition(cam.lock)
+        cam.view = dict(S.VISTA_PADRAO)
+        cam.hist = S.deque(maxlen=S.HIST_MAX)
+        cam.ref = None
+        cam._cache = None
+        cam.depth_last = None
+        cam.frames_total = 0
+        cam.fps = float(FPS)
+        cam.rec = None
+        cam.stop_flag = False
+        cam.write_q = queue.Queue(maxsize=100000)
+        cam.gatilho_auto = False
+        cam.estado = "OCIOSO"
+        cam.auto_rec = None
+        cam.pre = S.deque(maxlen=int(S.PRE_S * S.FPS_PRE))
+        cam._contador = 0
+        cam._presente = False
+        cam._presente_seq = 0
+        cam._ult_presente = 0.0
+        cam._inicio_passagem = 0.0
+        cam.viewer_seen = 0.0
+        cam.preview_jpg = None
+        cam.preview_seq = 0
+        cam.last_ts = 0.0
+        cam.running = True
+        cam.writer = threading.Thread(target=cam._writer, daemon=True)
+        cam.writer.start()
+        cam._quadro_vista = lambda: ((cam.hist[-1] if cam.hist else None), cam.view)
+        self.cam = cam
+        self.t = 1_800_000_000.0  # instante virtual inicial
+        self.k = 0
+
+    def quadro(self, objeto):
+        ts = self.t + self.k / FPS
+        self.k += 1
+        d = quadro(objeto)
+        data = S.HDR.pack(ts, H, W, 0) + np.clip(d, 0, 65535).astype("<u2").tobytes()
+        cam = self.cam
+        cam.depth_last = d
+        cam.hist.append(d)
+        cam.frames_total += 1
+        cam._gatilho(ts, data, H, W, 0)
+        with cam.lock:
+            rec = cam.rec
+            parar = cam.stop_flag
+        if rec is not None:  # mesmo ramo da thread de recepção
+            if parar:
+                cam._end(rec)
+            else:
+                n = H * W
+                mv = memoryview(data)
+                cam._queue_frame(rec, ts, (H, W), mv[S.HDR.size:S.HDR.size + 2 * n], None)
+        return ts
+
+    def roteiro(self, trechos):
+        """trechos: lista de (segundos, objeto_presente)."""
+        for seg, obj in trechos:
+            for _ in range(int(round(seg * FPS))):
+                self.quadro(obj)
+
+    def encerra(self):
+        self.cam._fecha_auto()
+        self.cam.write_q.put(("sair",))
+        self.cam.writer.join(timeout=60)
+
+
+class TestGatilho(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+
+    def _sim(self):
+        sim = Simulacao(self.pasta)
+        sim.cam.ref = quadro(False)
+        sim.cam.set_gatilho(True)
+        return sim
+
+    def _passagens(self):
+        dias = [os.path.join(self.pasta, d) for d in sorted(os.listdir(self.pasta))]
+        out = []
+        for dia in dias:
+            for p in sorted(os.listdir(dia)):
+                out.append(os.path.join(dia, p))
+        return out
+
+    def test_abre_com_pre_registro_e_fecha_apos_saida(self):
+        sim = self._sim()
+        sim.roteiro([(4, False), (3, True), (5, False)])
+        sim.encerra()
+        (p,) = self._passagens()
+        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
+            m = json.load(f)
+        self.assertEqual(m["evento"]["origem_gatilho"], "GATILHO_PRESENCA")
+        # 4 s sem objeto + 3 s com objeto; sai após SAIDA_S sem presença.
+        # Pré-registro: até PRE_S antes do gatilho (com debounce, uns 0,2 s).
+        quadros = m["captura"]["quadros_salvos"]
+        dur = quadros / FPS
+        esperado_min = S.PRE_S + 3.0           # pré-registro + objeto
+        esperado_max = S.PRE_S + 3.0 + S.SAIDA_S + 0.5
+        self.assertGreaterEqual(dur, esperado_min - 0.4)
+        self.assertLessEqual(dur, esperado_max)
+        self.assertEqual(m["captura"]["quadros_perdidos"], 0)
+
+    def test_presenca_curta_nao_abre_passagem(self):
+        sim = self._sim()
+        # um único quadro com objeto não passa pelo debounce
+        sim.roteiro([(3, False)])
+        sim.quadro(True)
+        sim.roteiro([(3, False)])
+        sim.encerra()
+        self.assertEqual(self._passagens(), [])
+
+    def test_gravacao_manual_bloqueia_automatica(self):
+        sim = self._sim()
+        sim.cam.start()  # gravação manual em curso
+        sim.roteiro([(1, False), (3, True)])
+        self.assertEqual(sim.cam.estado, "OCIOSO")
+        sim.cam.stop()          # o "Parar" da página
+        sim.quadro(False)       # a parada é processada no próximo quadro
+        sim.encerra()
+        (p,) = self._passagens()
+        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
+            m = json.load(f)
+        self.assertEqual(m["evento"]["origem_gatilho"], "MANUAL")
+
+    def test_passagens_separadas_geram_duas_sessoes(self):
+        sim = self._sim()
+        sim.roteiro([(3, False), (3, True), (6, False), (3, True), (4, False)])
+        sim.encerra()
+        self.assertEqual(len(self._passagens()), 2)
+
+    def test_desligar_encerra_sessao_automatica(self):
+        sim = self._sim()
+        sim.roteiro([(2, False), (2, True)])
+        self.assertEqual(sim.cam.estado, "PASSAGEM")
+        sim.cam.set_gatilho(False)
+        sim.roteiro([(0.2, False)])
+        sim.encerra()
+        self.assertEqual(len(self._passagens()), 1)
+
+    def test_ligar_sem_piso_vazio_recusa(self):
+        sim = Simulacao(self.pasta)
+        with self.assertRaises(RuntimeError):
+            sim.cam.set_gatilho(True)
+
+    def test_dados_bin_e_manifesto_batem(self):
+        sim = self._sim()
+        sim.roteiro([(3, False), (3, True), (4, False)])
+        sim.encerra()
+        (p,) = self._passagens()
+        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
+            m = json.load(f)
+        n = m["captura"]["quadros_salvos"]
+        prof = np.fromfile(os.path.join(p, S.ARQ_PROF), dtype="<u2")
+        self.assertEqual(prof.size, n * H * W)
+        self.assertEqual(len(m["frames"]), n)
+        # os quadros do objeto ficam a 1000 mm; o piso a 2000 mm
+        primeiro = prof[:H * W].reshape(H, W)
+        self.assertEqual(int(primeiro[0, 0]), 2000)
+
+
+class TestMapa(unittest.TestCase):
+    def test_orientacao_180_inverte_a_imagem(self):
+        a = np.arange(6).reshape(2, 3)
+        b = S.orientar(a, {"rot": 180, "fh": False, "fv": False})
+        self.assertTrue(np.array_equal(b, a[::-1, ::-1]))
+
+    def test_orientacao_90_troca_dimensoes(self):
+        a = np.zeros((2, 3))
+        b = S.orientar(a, {"rot": 90, "fh": False, "fv": False})
+        self.assertEqual(b.shape, (3, 2))
+
+    def test_validacao_rejeita_valores_invalidos(self):
+        self.assertIsNone(S.validar_vista({"rot": 45, "fh": False, "fv": False, "filtro": 1}))
+        self.assertIsNone(S.validar_vista({"rot": 0, "fh": False, "fv": False, "filtro": 2}))
+        self.assertIsNotNone(S.validar_vista({"rot": 270, "fh": True, "fv": False, "filtro": 9}))
+
+
+if __name__ == "__main__":
+    unittest.main()
