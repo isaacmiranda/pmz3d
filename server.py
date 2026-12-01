@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""Visualizador e gravador para a câmera ToF Arducam (Raspberry Pi).
+
+Sobe um servidor HTTP na rede local. No navegador:
+  - pré-visualização ao vivo da profundidade (colorida), com medição por toque;
+  - "Foto": grava 1 quadro;
+  - "Gravar" / "Parar": grava uma sequência de quadros numa pasta por sessão;
+  - lista das sessões gravadas, com links para baixar os arquivos.
+
+Desempenho (pensado para o Raspberry Pi 3 B):
+  - a captura roda numa thread; a gravação em disco roda noutra, por uma fila.
+    Se o disco não acompanhar, quadros são descartados e contados (não travam a câmera);
+  - a pré-visualização JPEG só é gerada enquanto há um navegador vendo o stream,
+    e no máximo PREVIEW_FPS vezes por segundo;
+  - PNG colorido por quadro é opcional (--png), pois é caro para o Pi.
+
+Depende só de ArducamDepthCamera, numpy e opencv (instalados pelo
+Install_dependencies.sh do repositório ArduCAM/Arducam_tof_camera).
+"""
+
+import argparse
+import html
+import json
+import os
+import queue
+import shutil
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote, unquote, urlparse, parse_qs
+
+import cv2
+import numpy as np
+import ArducamDepthCamera as ac
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
+DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
+PREVIEW_FPS = 10                    # teto da pré-visualização enviada ao navegador
+VIEWER_TIMEOUT = 5.0                # s sem o stream ser pedido -> para de gerar JPEG
+QUEUE_MAX = 64                      # quadros esperando para ir ao disco
+PONTO_RAIO = 2                      # medição de ponto usa mediana de (2R+1)x(2R+1) pixels
+
+CTYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".json": "application/json; charset=utf-8",
+    ".npy": "application/octet-stream",
+}
+
+cv2.setNumThreads(1)  # imagens pequenas: threads extras só custam no Pi
+
+
+class TofCamera:
+    """Dona da câmera. Uma thread captura; outra grava em disco; o HTTP só lê o estado."""
+
+    def __init__(self, max_range, out_dir, save_png=False):
+        self.out_dir = out_dir
+        self.save_png = save_png
+        os.makedirs(out_dir, exist_ok=True)
+        self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+
+        self.cam = ac.ArducamCamera()
+        ret = self.cam.open(ac.Connection.CSI, 0)
+        if ret != 0:
+            raise RuntimeError(f"falha ao abrir a câmera (código {ret})")
+        ret = self.cam.start(ac.FrameType.DEPTH)
+        if ret != 0:
+            self.cam.close()
+            raise RuntimeError(f"falha ao iniciar o stream de profundidade (código {ret})")
+        self.cam.setControl(ac.Control.RANGE, max_range)
+        self.range = self.cam.getControl(ac.Control.RANGE) or max_range
+
+        self.preview_jpg = None
+        self.preview_seq = 0
+        self.viewer_seen = 0.0   # último instante em que um navegador pediu o stream
+        self.depth_last = None   # último quadro (array novo a cada quadro; nunca alterado)
+        self.last_ts = 0.0
+        self.frames_total = 0
+        self.fps = 0.0
+        self.rec = None          # sessão em gravação (dict) ou None
+        self.stop_flag = False   # pedido de parada da gravação atual
+        self.write_q = queue.Queue(maxsize=QUEUE_MAX)
+        self.legend_png = self._make_legend()
+        self.running = True
+        self.writer = threading.Thread(target=self._writer, daemon=True)
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.writer.start()
+        self.thread.start()
+
+    # ---------- imagem ----------
+
+    def _colorize(self, depth):
+        d = np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0)
+        g = np.clip(d * 255.0 / self.range, 0, 255).astype(np.uint8)
+        return cv2.applyColorMap(g, cv2.COLORMAP_RAINBOW)
+
+    def _make_legend(self):
+        """Barra de cores gerada com o mesmo mapa usado na pré-visualização."""
+        grad = np.arange(256, dtype=np.uint8).reshape(1, 256)
+        bar = cv2.applyColorMap(grad, cv2.COLORMAP_RAINBOW)
+        bar = cv2.resize(bar, (256, 20), interpolation=cv2.INTER_NEAREST)
+        ok, png = cv2.imencode(".png", bar)
+        return png.tobytes() if ok else b""
+
+    # ---------- captura (thread única) ----------
+
+    def _loop(self):
+        fps_t0 = time.time()
+        fps_n = 0
+        last_prev = 0.0
+        while self.running:
+            frame = self.cam.requestFrame(2000)
+            if frame is None or not isinstance(frame, ac.DepthData):
+                continue
+            ts = time.time()
+            # copia os buffers antes de devolver o quadro ao SDK
+            depth = np.array(frame.depth_data, dtype=np.float32, copy=True)
+            with self.lock:
+                rec = self.rec
+                stop = self.stop_flag
+                viewing = (ts - self.viewer_seen) < VIEWER_TIMEOUT
+            conf = None
+            if rec is not None and not stop:
+                c = getattr(frame, "confidence_data", None)
+                conf = None if c is None else np.array(c, copy=True)
+            self.cam.releaseFrame(frame)
+
+            with self.lock:
+                self.depth_last = depth
+                self.last_ts = ts
+                self.frames_total += 1
+            fps_n += 1
+            if ts - fps_t0 >= 1.0:
+                with self.lock:
+                    self.fps = fps_n / (ts - fps_t0)
+                fps_n, fps_t0 = 0, ts
+
+            if viewing and ts - last_prev >= 1.0 / PREVIEW_FPS:
+                ok, jpg = cv2.imencode(".jpg", self._colorize(depth),
+                                       [cv2.IMWRITE_JPEG_QUALITY, 80])
+                if ok:
+                    with self.cond:
+                        self.preview_jpg = jpg.tobytes()
+                        self.preview_seq += 1
+                        self.cond.notify_all()
+                last_prev = ts
+
+            if rec is not None:
+                if stop:
+                    self._end(rec)
+                else:
+                    self._queue_frame(rec, ts, depth, conf)
+
+    def _queue_frame(self, rec, ts, depth, conf):
+        with self.lock:
+            i = rec["count"]
+        try:
+            self.write_q.put_nowait(("frame", rec, i, ts, depth, conf))
+        except queue.Full:
+            with self.lock:
+                rec["perdidos"] += 1
+            return
+        with self.lock:
+            rec["count"] = i + 1
+            done = bool(rec["max"]) and rec["count"] >= rec["max"]
+        if done:
+            self._end(rec)
+
+    def _end(self, rec):
+        """Encerra a gravação na captura; a thread de gravação fecha o sessao.json depois."""
+        with self.lock:
+            if self.rec is rec:
+                self.rec = None
+            self.stop_flag = False
+        self.write_q.put(("fim", rec))
+
+    # ---------- gravação em disco (thread separada) ----------
+
+    def _writer(self):
+        while True:
+            job = self.write_q.get()
+            kind = job[0]
+            if kind == "sair":
+                break
+            if kind == "fim":
+                self._finish(job[1])
+                continue
+            _, rec, i, ts, depth, conf = job
+            with self.lock:
+                if rec["erro"]:
+                    continue
+            base = os.path.join(rec["dir"], f"frame_{i:05d}")
+            try:
+                np.save(base + "_depth.npy", depth)   # valor bruto do SDK
+                if conf is not None:
+                    np.save(base + "_conf.npy", conf)
+                if self.save_png:
+                    cv2.imwrite(base + "_depth.png", self._colorize(depth))
+            except OSError as e:
+                self._fail(rec, f"erro ao gravar: {e}")
+                continue
+            rec["frames"].append({"indice": i, "t": ts, "arquivo": os.path.basename(base)})
+            with self.lock:
+                rec["salvos"] = len(rec["frames"])
+            if (i + 1) % DISK_CHECK_EVERY == 0 and \
+                    shutil.disk_usage(self.out_dir).free < MIN_FREE_BYTES:
+                self._fail(rec, "disco cheio (mínimo 200 MB livres)")
+
+    def _fail(self, rec, motivo):
+        with self.lock:
+            if rec["erro"] is None:
+                rec["erro"] = motivo
+            if self.rec is rec:
+                self.stop_flag = True
+        print(motivo, flush=True)
+
+    def _finish(self, rec):
+        with self.lock:
+            perdidos = rec["perdidos"]
+            erro = rec["erro"]
+        meta = {
+            "sessao": rec["name"],
+            "alcance": self.range,
+            "iniciada": rec["started"],
+            "encerrada": time.time(),
+            "quadros": len(rec["frames"]),
+            "quadros_max": rec["max"],
+            "quadros_perdidos": perdidos,
+            "erro": erro,
+            "frames": rec["frames"],
+        }
+        try:
+            with open(os.path.join(rec["dir"], "sessao.json"), "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            print("erro ao gravar sessao.json:", e, flush=True)
+
+    # ---------- comandos (chamados pelo servidor HTTP) ----------
+
+    def start(self, max_frames=None):
+        if shutil.disk_usage(self.out_dir).free < MIN_FREE_BYTES:
+            raise RuntimeError("pouco espaço livre no disco (mínimo 200 MB)")
+        with self.lock:
+            if self.rec is not None:
+                raise RuntimeError("já existe uma gravação em andamento")
+            name = time.strftime("%Y%m%d_%H%M%S")
+            d = os.path.join(self.out_dir, name)
+            n = 1
+            while os.path.exists(d):  # duas sessões no mesmo segundo
+                d = os.path.join(self.out_dir, f"{name}_{n}")
+                n += 1
+            os.makedirs(d)
+            self.rec = {
+                "name": os.path.basename(d),
+                "dir": d,
+                "max": max_frames,
+                "count": 0,      # quadros colocados na fila
+                "salvos": 0,     # quadros já escritos no disco
+                "perdidos": 0,   # descartados por fila cheia
+                "frames": [],    # só a thread de gravação mexe aqui
+                "started": time.time(),
+                "erro": None,
+            }
+            self.stop_flag = False
+            return self.rec["name"]
+
+    def stop(self):
+        with self.lock:
+            if self.rec is None:
+                return None
+            self.stop_flag = True
+            return self.rec["name"]
+
+    def _point_locked(self, fx, fy):
+        """Mediana (sem zeros) numa janela ao redor do ponto (fração da imagem)."""
+        d = self.depth_last
+        if d is None:
+            return None, None, None
+        h, w = d.shape[:2]
+        x = min(max(int(fx * (w - 1)), 0), w - 1)
+        y = min(max(int(fy * (h - 1)), 0), h - 1)
+        win = d[max(0, y - PONTO_RAIO):y + PONTO_RAIO + 1,
+                max(0, x - PONTO_RAIO):x + PONTO_RAIO + 1]
+        v = win[np.isfinite(win) & (win > 0)]
+        mm = float(np.median(v)) if v.size else None
+        return mm, x, y
+
+    def point(self, fx, fy):
+        with self.lock:
+            mm, x, y = self._point_locked(fx, fy)
+            res = None if self.depth_last is None else list(self.depth_last.shape[::-1])
+        return {"mm": mm, "x": x, "y": y, "resolucao": res}
+
+    def status(self):
+        with self.lock:
+            rec = self.rec
+            mm, _, _ = self._point_locked(0.5, 0.5)
+            g = None
+            if rec is not None:
+                g = {
+                    "sessao": rec["name"],
+                    "quadros": rec["count"],
+                    "salvos": rec["salvos"],
+                    "perdidos": rec["perdidos"],
+                    "decorrido_s": round(time.time() - rec["started"], 1),
+                    "erro": rec["erro"],
+                    "parando": self.stop_flag,
+                }
+            return {
+                "alcance_mm": self.range,
+                "fps": round(self.fps, 1),
+                "quadros_recebidos": self.frames_total,
+                "centro_mm": mm,
+                "fila": self.write_q.qsize(),
+                "gravando": g,
+            }
+
+    def sessions(self):
+        with self.lock:
+            atual = None if self.rec is None else self.rec["name"]
+        out = []
+        for name in sorted(os.listdir(self.out_dir), reverse=True):
+            d = os.path.join(self.out_dir, name)
+            if not os.path.isdir(d):
+                continue
+            arquivos = 0
+            total = 0
+            for e in os.scandir(d):
+                if e.is_file():
+                    arquivos += 1
+                    total += e.stat().st_size
+            quadros = None
+            meta = os.path.join(d, "sessao.json")
+            if os.path.exists(meta):
+                try:
+                    with open(meta, encoding="utf-8") as f:
+                        quadros = json.load(f).get("quadros")
+                except (OSError, ValueError):
+                    pass
+            out.append({"nome": name, "arquivos": arquivos, "bytes": total,
+                        "quadros": quadros, "gravando": name == atual})
+        return out
+
+    def safe_path(self, rel):
+        root = os.path.realpath(self.out_dir)
+        p = os.path.realpath(os.path.join(root, rel))
+        if p != root and not p.startswith(root + os.sep):
+            return None
+        return p
+
+    def close(self):
+        self.running = False
+        self.thread.join(timeout=5)
+        with self.lock:
+            rec = self.rec
+        if rec is not None:
+            self._end(rec)
+        self.write_q.put(("sair",))
+        self.writer.join(timeout=60)
+        self.cam.stop()
+        self.cam.close()
+
+
+# ---------- HTTP ----------
+
+class Handler(BaseHTTPRequestHandler):
+    cam = None
+    index_html = b""
+
+    def log_message(self, fmt, *args):  # sem log de cada requisição
+        pass
+
+    def _headers(self, ctype, length, code=200):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+
+    def _send(self, body, ctype, code=200):
+        self._headers(ctype, len(body), code)
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8", code)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        path = unquote(url.path)
+        if path == "/":
+            return self._send(self.index_html, "text/html; charset=utf-8")
+        if path == "/stream.mjpg":
+            return self._stream()
+        if path == "/api/status":
+            return self._json(self.cam.status())
+        if path == "/api/sessoes":
+            return self._json(self.cam.sessions())
+        if path == "/api/ponto":
+            q = parse_qs(url.query)
+            try:
+                fx = min(max(float(q.get("fx", ["0.5"])[0]), 0.0), 1.0)
+                fy = min(max(float(q.get("fy", ["0.5"])[0]), 0.0), 1.0)
+            except ValueError:
+                return self._json({"erro": "coordenadas inválidas"}, 400)
+            return self._json(self.cam.point(fx, fy))
+        if path == "/api/legenda.png":
+            return self._send(self.cam.legend_png, "image/png")
+        if path.startswith("/arquivos/"):
+            return self._files(path[len("/arquivos/"):])
+        self.send_error(404)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        try:
+            if path == "/api/foto":
+                return self._json({"sessao": self.cam.start(max_frames=1)})
+            if path == "/api/gravar/iniciar":
+                return self._json({"sessao": self.cam.start()})
+            if path == "/api/gravar/parar":
+                return self._json({"sessao": self.cam.stop()})
+        except RuntimeError as e:
+            return self._json({"erro": str(e)}, 409)
+        self.send_error(404)
+
+    def _stream(self):
+        cam = self.cam
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.close_connection = True
+        last = -1
+        try:
+            while True:
+                with cam.cond:
+                    cam.viewer_seen = time.time()
+                    cam.cond.wait_for(
+                        lambda: cam.preview_jpg is not None and cam.preview_seq != last,
+                        timeout=1.0)
+                    jpg, seq = cam.preview_jpg, cam.preview_seq
+                if jpg is None or seq == last:
+                    continue
+                last = seq
+                self.wfile.write(
+                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                    + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n"
+                )
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # navegador fechou a aba
+
+    def _files(self, rel):
+        rel = rel.strip("/")
+        p = self.cam.safe_path(rel)
+        if p is None or not os.path.exists(p):
+            return self.send_error(404)
+        if os.path.isdir(p):
+            links = []
+            for n in sorted(os.listdir(p)):
+                href = "/arquivos/" + quote(f"{rel}/{n}".strip("/"))
+                if os.path.isdir(os.path.join(p, n)):
+                    href += "/"
+                links.append(f'<li><a href="{href}">{html.escape(n)}</a></li>')
+            body = (
+                "<!doctype html><meta charset='utf-8'>"
+                f"<title>{html.escape(rel)}</title>"
+                f"<h3>{html.escape(rel)}</h3><p><a href='/'>voltar</a></p>"
+                f"<ul>{''.join(links)}</ul>"
+            ).encode("utf-8")
+            return self._send(body, "text/html; charset=utf-8")
+        ctype = CTYPES.get(os.path.splitext(p)[1].lower(), "application/octet-stream")
+        # envia em blocos: arquivos .npy podem ser grandes e a RAM do Pi é pequena
+        with open(p, "rb") as f:
+            self._headers(ctype, os.path.getsize(p))
+            shutil.copyfileobj(f, self.wfile)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Visualizador/gravador da Arducam ToF")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--range", type=int, choices=[2000, 4000], default=4000,
+                    help="alcance da câmera em mm (2000 ou 4000)")
+    ap.add_argument("--out", default=os.path.expanduser("~/tof_capturas"),
+                    help="pasta onde as sessões são gravadas")
+    ap.add_argument("--png", action="store_true",
+                    help="também grava um PNG colorido por quadro (mais lento no Pi)")
+    args = ap.parse_args()
+
+    cam = TofCamera(args.range, args.out, save_png=args.png)
+    Handler.cam = cam
+    with open(os.path.join(HERE, "index.html"), "rb") as f:
+        Handler.index_html = f.read()
+
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Pronto. Abra no navegador: http://<ip-do-raspberry>:{args.port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        cam.close()
+
+
+if __name__ == "__main__":
+    main()

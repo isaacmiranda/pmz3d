@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arducam ToF</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --borda: #262b36;
+    --txt: #e5e7eb; --sub: #9ca3af; --azul: #3b82f6; --verde: #22c55e;
+    --verm: #ef4444; --ambar: #fbbf24;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --bg: #f3f4f6; --card: #ffffff; --borda: #d1d5db;
+      --txt: #111827; --sub: #4b5563; --azul: #1d4ed8; --verde: #15803d;
+      --verm: #b91c1c; --ambar: #b45309;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1115; --card: #181b22; --borda: #262b36;
+    --txt: #e5e7eb; --sub: #9ca3af; --azul: #3b82f6; --verde: #22c55e;
+    --verm: #ef4444; --ambar: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--txt);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  h2 { font-size: .95rem; margin: 0 0 10px; color: var(--sub); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { font-size: .8rem; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--borda); font-variant-numeric: tabular-nums; }
+  .pill.ok { color: var(--verde); border-color: var(--verde); }
+  .pill.warn { color: var(--ambar); border-color: var(--ambar); }
+  .pill.err { color: var(--verm); border-color: var(--verm); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 14px; min-width: 0; }
+  .ses { grid-column: 1 / -1; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+  .imgwrap { position: relative; line-height: 0; }
+  #prev { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; image-rendering: pixelated; cursor: crosshair; }
+  .marca { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
+  .marca::before, .marca::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 0 1px #000; }
+  .marca::before { left: 10px; top: 0; width: 2px; height: 22px; }
+  .marca::after  { top: 10px; left: 0; height: 2px; width: 22px; }
+  .legenda { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 10px; font-size: .8rem; color: var(--sub); font-variant-numeric: tabular-nums; }
+  .legenda img { width: 100%; height: 14px; border-radius: 3px; image-rendering: pixelated; }
+  .dica { font-size: .8rem; color: var(--sub); margin: 8px 0 0; }
+  .leituras { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
+  .leituras span { color: var(--sub); }
+  .leituras b { color: var(--txt); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+
+  .botoes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  button {
+    padding: 12px 8px; font-size: .95rem; font-weight: 600; border: 0; border-radius: 8px;
+    cursor: pointer; color: #fff; min-width: 0;
+  }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--ambar); outline-offset: 2px; }
+  #foto { background: var(--azul); }
+  #ini  { background: var(--verde); }
+  #par  { background: var(--verm); }
+  .rec { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(239,68,68,.12); border: 1px solid var(--verm); font-variant-numeric: tabular-nums; }
+  .rec .bola { color: var(--verm); animation: pisca 1s steps(2, start) infinite; }
+  @keyframes pisca { to { visibility: hidden; } }
+  #msg { min-height: 1.3em; margin: 10px 0 0; color: var(--ambar); font-size: .9rem; overflow-wrap: anywhere; }
+
+  dl.stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 14px 0 0; font-size: .9rem; }
+  dl.stats dt { color: var(--sub); }
+  dl.stats dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .nota { font-size: .78rem; color: var(--sub); margin: 14px 0 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--borda); font-variant-numeric: tabular-nums; }
+  th { color: var(--sub); font-weight: 600; font-size: .8rem; }
+  td.num, th.num { text-align: right; }
+  .badge { display: inline-block; margin-left: 6px; font-size: .72rem; padding: 2px 7px; border-radius: 999px; background: var(--verm); color: #fff; vertical-align: middle; }
+  a { color: var(--azul); }
+  .vazio { color: var(--sub); font-size: .9rem; }
+  @media (max-width: 520px) { .botoes button { font-size: .85rem; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Arducam ToF: profundidade ao vivo</h1>
+  <div class="pills">
+    <span class="pill" id="p-con">conectando…</span>
+    <span class="pill" id="p-fps">— fps</span>
+    <span class="pill" id="p-alc">alcance —</span>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="card">
+    <div class="imgwrap" id="wrap">
+      <img id="prev" src="/stream.mjpg" alt="pré-visualização da profundidade">
+      <div class="marca" id="marca" hidden></div>
+    </div>
+    <div class="legenda">
+      <span>0 mm</span>
+      <img src="/api/legenda.png" alt="escala de cores">
+      <span id="alc-lbl">— mm</span>
+    </div>
+    <p class="dica">Toque em um ponto da imagem para medir a distância dele.</p>
+    <div class="leituras">
+      <div><span>centro: </span><b id="centro">—</b> <span>mm</span></div>
+      <div><span>ponto tocado: </span><b id="ponto">—</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Captura</h2>
+    <div class="botoes">
+      <button id="foto" type="button">Foto</button>
+      <button id="ini" type="button">Gravar</button>
+      <button id="par" type="button">Parar</button>
+    </div>
+    <div class="rec" id="rec" hidden>
+      <span class="bola">●</span> <b>GRAVANDO</b> <span id="rec-tempo">00:00</span>
+      · <span id="rec-q">0</span> quadros<span id="rec-perd"></span>
+    </div>
+    <p id="msg" role="status" aria-live="polite"></p>
+
+    <h2 style="margin-top:18px">Estado</h2>
+    <dl class="stats">
+      <dt>quadros recebidos</dt><dd id="s-rec">—</dd>
+      <dt>taxa de quadros</dt><dd id="s-fps">—</dd>
+      <dt>fila para o disco</dt><dd id="s-fila">—</dd>
+    </dl>
+    <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida).</p>
+  </section>
+
+  <section class="card ses">
+    <h2>Sessões gravadas</h2>
+    <div id="ses"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function msg(t) { $("msg").textContent = t || ""; }
+
+function pill(id, nivel, texto) {
+  const el = $(id);
+  el.className = "pill" + (nivel ? " " + nivel : "");
+  el.textContent = texto;
+}
+
+function tempo(s) {
+  s = Math.floor(s);
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
+
+function tamanho(b) {
+  return b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " kB";
+}
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || ("erro " + r.status));
+  return j;
+}
+
+async function atualizaStatus() {
+  try {
+    const s = await getJSON("/api/status");
+    if (s.fps < 0.5) pill("p-con", "warn", "sem quadros");
+    else pill("p-con", "ok", "ao vivo");
+    pill("p-fps", "", s.fps.toFixed(1) + " fps");
+    pill("p-alc", "", "alcance " + s.alcance_mm + " mm");
+    $("alc-lbl").textContent = s.alcance_mm + " mm";
+    $("centro").textContent = s.centro_mm == null ? "—" : Math.round(s.centro_mm);
+    $("s-rec").textContent = s.quadros_recebidos;
+    $("s-fps").textContent = s.fps.toFixed(1);
+    $("s-fila").textContent = s.fila;
+
+    const g = s.gravando;
+    $("rec").hidden = !g;
+    if (g) {
+      $("rec-tempo").textContent = tempo(g.decorrido_s);
+      $("rec-q").textContent = g.salvos;
+      $("rec-perd").textContent = g.perdidos ? " · " + g.perdidos + " descartados (disco lento)" : "";
+      if (g.erro) msg("Gravação interrompida: " + g.erro);
+    }
+    $("ini").disabled = !!g;
+    $("foto").disabled = !!g;
+    $("par").disabled = !g || g.parando;
+  } catch (e) {
+    pill("p-con", "err", "sem conexão");
+  }
+}
+
+async function atualizaSessoes() {
+  let lista;
+  try { lista = await getJSON("/api/sessoes"); } catch (e) { return; }
+  const box = $("ses");
+  box.textContent = "";
+  if (!lista.length) {
+    const p = document.createElement("p");
+    p.className = "vazio";
+    p.textContent = "Nenhuma sessão ainda.";
+    box.append(p);
+    return;
+  }
+  const tabela = document.createElement("table");
+  const cab = document.createElement("tr");
+  for (const [txt, cls] of [["Sessão", ""], ["Quadros", "num"], ["Tamanho", "num"], ["", ""]]) {
+    const th = document.createElement("th");
+    th.textContent = txt;
+    if (cls) th.className = cls;
+    cab.append(th);
+  }
+  const thead = document.createElement("thead");
+  thead.append(cab);
+  tabela.append(thead);
+
+  const corpo = document.createElement("tbody");
+  for (const s of lista) {
+    const tr = document.createElement("tr");
+
+    const tdNome = document.createElement("td");
+    tdNome.textContent = s.nome;
+    if (s.gravando) {
+      const b = document.createElement("span");
+      b.className = "badge";
+      b.textContent = "gravando";
+      tdNome.append(b);
+    }
+
+    const tdQ = document.createElement("td");
+    tdQ.className = "num";
+    tdQ.textContent = s.quadros == null ? "—" : s.quadros;
+
+    const tdT = document.createElement("td");
+    tdT.className = "num";
+    tdT.textContent = tamanho(s.bytes);
+
+    const tdL = document.createElement("td");
+    tdL.className = "num";
+    const a = document.createElement("a");
+    a.href = "/arquivos/" + encodeURIComponent(s.nome) + "/";
+    a.textContent = "abrir";
+    tdL.append(a);
+
+    tr.append(tdNome, tdQ, tdT, tdL);
+    corpo.append(tr);
+  }
+  tabela.append(corpo);
+  box.append(tabela);
+}
+
+async function acao(url, texto) {
+  msg("");
+  try {
+    const j = await getJSON(url, { method: "POST" });
+    if (j.sessao) msg(texto + ": " + j.sessao);
+    else if (url.endsWith("parar")) msg("Não há gravação em andamento.");
+    else msg(texto);
+  } catch (e) {
+    msg("Erro: " + e.message);
+  }
+  atualizaStatus();
+  atualizaSessoes();
+}
+
+$("foto").onclick = () => acao("/api/foto", "Foto salva");
+$("ini").onclick  = () => acao("/api/gravar/iniciar", "Gravação iniciada");
+$("par").onclick  = () => acao("/api/gravar/parar", "Parando gravação");
+
+// medição: toque/clique na imagem -> distância mediana da região
+$("wrap").addEventListener("click", async (ev) => {
+  const img = $("prev");
+  const r = img.getBoundingClientRect();
+  const fx = (ev.clientX - r.left) / r.width;
+  const fy = (ev.clientY - r.top) / r.height;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+  const m = $("marca");
+  m.hidden = false;
+  m.style.left = (fx * 100) + "%";
+  m.style.top = (fy * 100) + "%";
+  try {
+    const j = await getJSON("/api/ponto?fx=" + fx.toFixed(4) + "&fy=" + fy.toFixed(4));
+    $("ponto").textContent = j.mm == null ? "sem leitura" : Math.round(j.mm) + " mm";
+  } catch (e) {
+    $("ponto").textContent = "erro";
+  }
+});
+
+// se o stream cair (ex.: servidor reiniciado), tenta de novo
+$("prev").onerror = () => setTimeout(() => { $("prev").src = "/stream.mjpg?" + Date.now(); }, 2000);
+
+atualizaStatus();
+atualizaSessoes();
+setInterval(atualizaStatus, 1000);
+setInterval(atualizaSessoes, 4000);
+</script>
+</body>
+</html>
