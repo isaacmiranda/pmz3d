@@ -4,7 +4,7 @@ Sistema de aquisição do projeto **PMZ3D** (Plataforma para Monitoramento Zoot�
 
 Para o contexto científico e os requisitos, veja o documento de ideia (`ideia.md`).
 
-> **Estado:** M1 (aquisição). Testado com a câmera ToF no Raspberry Pi 3 B. Ainda não há gravações de animais reais, e a unidade da profundidade, a calibração de escala e os limiares do modo PARADO estão pendentes. Veja [Limitações conhecidas](#limitações-conhecidas).
+> **Estado:** M1 (aquisição). Testado com a câmera ToF no Raspberry Pi 3 B. Os sensores (LiDAR, radar, RFID) e a câmera estéreo estão implementados e testados na VM, mas ainda não estão conectados ao Pi. Ainda não há gravações de animais reais, e a unidade da profundidade, a calibração de escala e os limiares do modo PARADO estão pendentes. Veja [Limitações conhecidas](#limitações-conhecidas) e `BACKLOG.md`.
 
 ## Sumário
 
@@ -290,8 +290,16 @@ dependem de sensores que não foram integrados:
 - `deploy/atualizar.sh`: publica a versão no Pi, sem parar gravação em curso.
 
 Bancada: `tools/sondagem.py` (testa cada sensor sozinho) e `docs/bancada.md` (roteiro).
-Documentação: `docs/operador.md` (manual), `docs/ata_decisoes.md`, `docs/hardware.md`,
-`docs/dimensionamento_ssd.md`.
+Documentação:
+
+- `docs/operador.md`: manual de quem opera a coleta.
+- `docs/bancada.md`: roteiro de testes dos sensores e da câmera estéreo, na bancada.
+- `docs/estereo.md`: fluxo da câmera estéreo, da captura ao treino.
+- `docs/hardware.md`: sensores, protocolos e pontos de atenção.
+- `docs/dimensionamento_ssd.md`: tamanho do SSD para uma e duas sessões.
+- `docs/ata_decisoes.md`: decisões de campo tomadas em 2026-12-01.
+- `docs/seguranca.md`: emissores ópticos e radiofrequência.
+- `BACKLOG.md`: status de cada item, com retomada rápida no topo.
 
 Versões observadas no Pi: `deploy/versoes-pi.txt`.
 

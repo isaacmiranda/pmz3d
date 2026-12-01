@@ -1,12 +1,20 @@
 # Backlog do PMZ3D
 
-Revisado em 2026-12-01 contra o código e os commits (última revisão: commit do sensor de saúde e da GXIVISION).
+Revisado em 2026-12-01, último commit `c6e11a8`, branch `trabalho/ciclo-sem-rfid` (PR #1 aberto contra `main`). Pi com esse código (deploy feito via `deploy/atualizar.sh`).
+
+## Retomada rápida
+
+- **Verificação:** `bash tools/verifica.sh` → 240 testes Python, teste JS e lint, todos passando.
+- **Cobertura:** 77% (medido em 2026-12-01 com `coverage` num venv fora do repositório).
+- **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo **não ligada** à câmera.
+- **Próximo passo de maior valor, quando a câmera voltar:** confirmar `CAP_PROP_CONVERT_RGB = 0` (bancada 4a) e medir tamanho do par e FPS (M-1, C-2).
+- **Não fazer sem autorização:** alterar `ideia.md` (arquivo do usuário, não rastreado); commitar `CLAUDE.md`.
 
 **Status:** ✅ feito e testado na VM · 🟡 feito em parte · ⏳ depende do Raspberry · 🔧 depende de hardware · 🧑 depende de decisão ou de você · ⬜ não iniciado
 
 **Prioridade:** P0 bloqueia a coleta em campo; P1 necessário para o M1; P2 desejável; P3 do M2.
 
-Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 239 testes, todos passando.
+Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 240 testes, todos passando.
 
 ## 1. Decisões (todas as perguntas de 2026-12-01 foram respondidas)
 
@@ -117,6 +125,9 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | O-6 | Conferir layout e transição do modo resumo | 🧑 | P1 | Pelo navegador. |
 | O-7 | Câmera nasce desligada; botão Ligar/Desligar | ✅ | P0 | Testado no Pi. |
 | O-8 | Botões de captura habilitados depois de ligar a câmera | ✅ | P0 | Corrigido em `ab2c124`; regra testada em JS. |
+| O-9 | Aviso no lugar da imagem com a câmera desligada | ✅ | P0 | Antes, quadro quebrado. Agora "Câmera desligada" e nenhuma imagem pedida. Publicado no Pi. |
+| O-10 | Alerta "câmera sem quadros" só com a câmera ligada | ✅ | P0 | Antes aparecia com a câmera desligada. Publicado no Pi. |
+| O-11 | Tabela de passagens com rolagem no celular | ✅ | P1 | Antes cortava colunas. Verificado só pelo HTML servido; falta conferir no celular (🧑). |
 
 ## 9. Segurança, conformidade e ambiente
 
@@ -180,4 +191,4 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 
 - D-B e D-C (eixo da lente e potência do RFID).
 - Q-2 (unidade da confiança).
-- F-1 (desligar o SO com bateria baixa).
+- D-F (desligar o SO com bateria baixa).
