@@ -13,6 +13,13 @@
     <span class="pill" id="p-con">conectando…</span>
     <span class="pill" id="p-fps">— fps</span>
     <span class="pill" id="p-alc">alcance —</span>
+    <span class="pill" id="p-disco">disco —</span>
+    <label class="pill">exibição
+      <select id="modo-exib" aria-label="modo de exibição">
+        <option value="real">tempo real</option>
+        <option value="resumo">resumo (poupa o Pi)</option>
+      </select>
+    </label>
   </div>
 </header>
 
@@ -75,7 +82,7 @@
     </div>
     <div class="rec" id="rec" hidden>
       <span class="bola">●</span> <b>GRAVANDO</b> <span id="rec-tempo">00:00</span>
-      · <span id="rec-q">0</span> quadros<span id="rec-perd"></span>
+      · <span id="rec-q">0</span> quadros<span id="rec-perd"></span> <span id="rec-taxa"></span>
     </div>
     <p id="msg" role="status" aria-live="polite"></p>
 
@@ -113,6 +120,18 @@
       <dt>fila para o disco</dt><dd id="s-fila">—</dd>
       <dt>pontos na nuvem</dt><dd id="s-pts">—</dd>
     </dl>
+    <h2 style="margin-top:18px">Operação</h2>
+    <dl class="stats">
+      <dt>espaço em disco</dt><dd id="o-disco">—</dd>
+      <dt>gravação restante</dt><dd id="o-horas">—</dd>
+      <dt>taxa de gravação agora</dt><dd id="o-taxa">—</dd>
+      <dt>temperatura da CPU</dt><dd id="o-temp">—</dd>
+      <dt>memória livre</dt><dd id="o-ram">—</dd>
+      <dt>última passagem</dt><dd id="o-ultima">—</dd>
+      <dt>quadros perdidos (total)</dt><dd id="o-perdidos">—</dd>
+      <dt>compactações pendentes</dt><dd id="o-compac">—</dd>
+    </dl>
+    <ul id="alertas" class="alertas" aria-live="polite"></ul>
     <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida). Campo de visão usado para a nuvem é aproximado. As gravações guardam sempre o quadro bruto do sensor, sem orientação nem média.</p>
   </section>
 

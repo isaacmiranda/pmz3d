@@ -331,3 +331,26 @@ class TestMapa(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTamanhos(unittest.TestCase):
+    def test_bruto_e_redução_a_partir_do_manifesto(self):
+        from pmz3d.manifesto import tamanhos
+
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta, True)
+        n = 10
+        with open(os.path.join(pasta, ARQ_PROF), "wb") as f:
+            f.write(b"\x00" * (n * H * W * 2))
+        meta = {"captura": {"quadros_salvos": n}, "sensor": {"forma": [H, W], "confianca": None}}
+        t = tamanhos(meta, pasta)
+        self.assertEqual(t["bytes_brutos"], n * H * W * 2)
+        self.assertFalse(t["compactada"])
+        self.assertEqual(t["reducao_pct"], 0.0)
+        # depois de compactar, o disco guarda menos: a redução aparece
+        with open(os.path.join(pasta, ARQ_PROF + ".gz"), "wb") as f:
+            f.write(b"\x00" * 1000)
+        os.remove(os.path.join(pasta, ARQ_PROF))
+        t = tamanhos(meta, pasta)
+        self.assertTrue(t["compactada"])
+        self.assertGreater(t["reducao_pct"], 90)

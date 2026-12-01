@@ -1,6 +1,7 @@
 // Estado da câmera, sessões e ações de gravação. Base dos outros módulos.
 
-export const $ = (id) => document.getElementById(id);
+import { $ } from "./util.js";
+import { mostraGravacao, mostraOperacao } from "./operacao.js";
 
 export function msg(t) { $("msg").textContent = t || ""; }
 
@@ -70,6 +71,7 @@ export async function atualizaStatus() {
       : "gatilho desligado";
 
     const g = s.gravando;
+    if (g) mostraGravacao(g);
     $("rec").hidden = !g;
     if (g) {
       $("rec-tempo").textContent = tempo(g.decorrido_s);
@@ -80,9 +82,17 @@ export async function atualizaStatus() {
     $("ini").disabled = !!g;
     $("foto").disabled = !!g;
     $("par").disabled = !g || g.parando;
+    mostraOperacao(s);
   } catch (e) {
     pill("p-con", "err", "sem conexão");
   }
+}
+
+function celulaNum(texto) {
+  const td = document.createElement("td");
+  td.className = "num";
+  td.textContent = texto;
+  return td;
 }
 
 export async function atualizaSessoes() {
@@ -99,7 +109,7 @@ export async function atualizaSessoes() {
   }
   const tabela = document.createElement("table");
   const cab = document.createElement("tr");
-  for (const [txt, cls] of [["Sessão", ""], ["Quadros", "num"], ["Tamanho", "num"], ["", ""]]) {
+  for (const [txt, cls] of [["Sessão", ""], ["Quadros", "num"], ["Bruto", "num"], ["Em disco", "num"], ["Redução", "num"], ["", ""]]) {
     const th = document.createElement("th");
     th.textContent = txt;
     if (cls) th.className = cls;
@@ -126,9 +136,11 @@ export async function atualizaSessoes() {
     tdQ.className = "num";
     tdQ.textContent = s.quadros == null ? "—" : s.quadros;
 
-    const tdT = document.createElement("td");
-    tdT.className = "num";
-    tdT.textContent = tamanho(s.bytes);
+    const tdB = celulaNum(s.bytes_brutos == null ? "—" : tamanho(s.bytes_brutos));
+    const tdD = celulaNum(s.bytes_em_disco == null ? "—" : tamanho(s.bytes_em_disco));
+    const tdR = celulaNum(
+      s.reducao_pct == null ? "—" : s.compactada ? s.reducao_pct + "% (compactada)" : "não compactada",
+    );
 
     const tdL = document.createElement("td");
     tdL.className = "num";
@@ -137,7 +149,7 @@ export async function atualizaSessoes() {
     a.textContent = "abrir";
     tdL.append(a);
 
-    tr.append(tdNome, tdQ, tdT, tdL);
+    tr.append(tdNome, tdQ, tdB, tdD, tdR, tdL);
     corpo.append(tr);
   }
   tabela.append(corpo);

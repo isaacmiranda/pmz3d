@@ -19,12 +19,13 @@ from collections import deque
 import cv2
 import numpy as np
 
-from . import calibracao, camera_proc, imagem, manifesto
+from . import calibracao, camera_proc, imagem, manifesto, operacao
 from .config import (
     CAL_QUADROS,
     CAL_TOLERANCIA_MM,
     CALIBRACAO,
     CALIBRACAO_HIST,
+    CAMERA_SEM_QUADRO_S,
     FOV_H_DEG,
     FOV_V_DEG,
     HIST_MAX,
@@ -274,15 +275,26 @@ class TofCamera:
         rec, _ = self.gravador.atual()
         gravando = None if rec is None else self.gravador.resumo(rec)
         passagem = self.gatilho.passagem
+        if gravando is not None:
+            gravando["modo_gravacao"] = self._modo_gravacao(rec)
         with self.lock:
             fps = round(self.fps, 1)
             config = dict(self.view)
             referencia = self.ref is not None
             total = self.frames_total
+            ultimo_quadro = self.last_ts
+        agora = time.time()
+        quadro_ha_s = round(agora - ultimo_quadro, 1) if ultimo_quadro else None
+        camera_parada = quadro_ha_s is None or quadro_ha_s > CAMERA_SEM_QUADRO_S
+        geral = self.gravador.resumo_geral()
+        disco = operacao.disco(self.gravador.out_dir)
+        sistema = operacao.sistema()
+        erro = gravando["erro"] if gravando else None
         return {
             "alcance_mm": self.range,
             "fps": fps,
             "quadros_recebidos": total,
+            "quadro_ha_s": quadro_ha_s,
             "centro_mm": mm,
             "fila": self.gravador.tamanho_fila(),
             "gravando": gravando,
@@ -295,7 +307,33 @@ class TofCamera:
                 "modo": self.gatilho.modo,
                 "sessao_auto": None if passagem is None else passagem["name"],
             },
+            "operacao": {
+                "disco": disco,
+                "sistema": sistema,
+                "ultima_passagem": geral["ultima"],
+                "perdidos_total": geral["perdidos_total"],
+                "compactacoes_pendentes": self.gravador.compactacoes_pendentes(),
+                "alertas": operacao.alertas(
+                    disco, sistema, geral["ultima"], camera_parada=camera_parada, erro=erro
+                ),
+            },
         }
+
+    def _modo_gravacao(self, rec):
+        """Taxa com que a passagem em curso está sendo gravada."""
+        if rec["auto"] and self.gatilho.modo == "PARADO":
+            return "PARADO"  # animal imóvel: taxa reduzida
+        return "CHEIA"
+
+    def instantaneo_jpg(self):
+        """Uma imagem colorida do último quadro, para a visão de resumo (sem vídeo)."""
+        vista, _ = self._quadro_vista()
+        if vista is None:
+            return None
+        ok, jpg = cv2.imencode(
+            ".jpg", imagem.colorir(vista, self.range), [cv2.IMWRITE_JPEG_QUALITY, 80]
+        )
+        return jpg.tobytes() if ok else None
 
     def sessions(self):
         rec, _ = self.gravador.atual()

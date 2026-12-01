@@ -1,4 +1,5 @@
-import { $, msg, getJSON, atualizaStatus } from "./estado.js";
+import { getJSON, atualizaStatus, msg } from "./estado.js";
+import { $ } from "./util.js";
 import { vista } from "./nuvem.js";
 
 // ---------- área do objeto para a calibração ----------

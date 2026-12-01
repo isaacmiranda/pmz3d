@@ -72,6 +72,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/ponto": lambda: self._ponto(q),
             "/api/nuvem": lambda: self._nuvem(q),
             "/api/legenda.png": lambda: self._envia(self.cam.legend_png, "image/png"),
+            "/api/instantaneo.jpg": self._instantaneo,
             "/api/calibracao": lambda: self._json(self.cam.ultima_calibracao()),
             "/api/calibracao/comparacao": lambda: self._comparacao(q),
         }
@@ -95,6 +96,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pagina(self):
         self._envia(self.pagina, "text/html; charset=utf-8")
+
+    def _instantaneo(self):
+        jpg = self.cam.instantaneo_jpg()
+        if jpg is None:
+            return self._erro("ainda sem quadro", 503)
+        self._envia(jpg, "image/jpeg")
 
     def _ponto(self, q):
         try:

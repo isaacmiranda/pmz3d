@@ -1,4 +1,6 @@
-import { $, msg, getJSON, atualizaStatus, estadoCamera } from "./estado.js";
+import { getJSON, atualizaStatus, estadoCamera, msg } from "./estado.js";
+import { modoAtual } from "./modo.js";
+import { $ } from "./util.js";
 import { NV, baixaNuvem } from "./nuvem.js";
 import { emModoArea } from "./calibracao.js";
 
@@ -60,6 +62,6 @@ $("wrap").addEventListener("click", async (ev) => {
 
 // se o stream cair (ex.: servidor reiniciado), tenta de novo
 $("prev").onerror = () => {
-  if (NV.ativa) return;
-  setTimeout(() => { if (!NV.ativa) $("prev").src = "/stream.mjpg?" + Date.now(); }, 2000);
+  if (NV.ativa || modoAtual() !== "real") return;
+  setTimeout(() => { if (!NV.ativa && modoAtual() === "real") $("prev").src = "/stream.mjpg?" + Date.now(); }, 2000);
 };

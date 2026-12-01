@@ -1,4 +1,5 @@
-import { $ } from "./estado.js";
+import { imagemAtual } from "./modo.js";
+import { $ } from "./util.js";
 
 // ---------- nuvem de pontos ----------
 // A profundidade chega como uint16 (mm), já orientada pelo servidor, e subamostrada.
@@ -128,7 +129,7 @@ export function vista(modo) {
     $("prev").removeAttribute("src");
     baixaNuvem();
   } else {
-    $("prev").src = "/stream.mjpg?" + Date.now();
+    imagemAtual(false);
     NV.auto = false;
     $("auto").checked = false;
   }

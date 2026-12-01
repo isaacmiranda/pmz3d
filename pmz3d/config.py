@@ -70,6 +70,13 @@ M_BORDA = 4  # margem (px) para "animal encosta na borda"
 CAL_QUADROS = 30  # quadros brutos usados na calibração (~1 s a 30 fps)
 CAL_TOLERANCIA_MM = 20.0  # faixa de distância aceita para o objeto
 
+# ---------- operação ----------
+
+TAXA_GRAVACAO_BPS = 7.8e6  # bytes/s de gravação contínua a 30 fps (medido: ~259 kB/quadro)
+ALERTA_DISCO_PCT = 15.0  # alerta quando o espaço livre cai abaixo disto (%)
+ALERTA_TEMP_C = 75.0  # alerta de temperatura da CPU (°C)
+CAMERA_SEM_QUADRO_S = 3.0  # sem quadro há mais que isto: câmera parada
+
 # ---------- compactação ----------
 
 COMPACT_BLOCO = 1 << 20  # bloco de leitura/escrita da compactação (1 MB)

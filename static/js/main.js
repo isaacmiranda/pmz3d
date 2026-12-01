@@ -1,6 +1,8 @@
-import { $, atualizaStatus, atualizaSessoes } from "./estado.js";
+import { atualizaStatus, atualizaSessoes } from "./estado.js";
 import { NV, agendaPintura, baixaNuvem } from "./nuvem.js";
 import { carregaCalibracao } from "./calibracao.js";
+import { definirModo, iniciarAtualizacoes, imagemAtual, lerModoSalvo } from "./modo.js";
+import { $ } from "./util.js";
 import "./vista.js"; // efeitos de página: botões de ajuste e medição por toque
 
 // arrastar (mouse e toque) gira; roda do mouse aproxima
@@ -29,6 +31,22 @@ window.addEventListener("resize", agendaPintura);
 atualizaStatus();
 atualizaSessoes();
 carregaCalibracao();
-setInterval(atualizaStatus, 1000);
-setInterval(atualizaSessoes, 4000);
-setInterval(() => { if (NV.ativa) baixaNuvem(); }, 500);
+// modo de exibição: tempo real (vídeo e atualizações rápidas) ou resumo (economiza o Pi)
+function aplicaModo() {
+  imagemAtual(NV.ativa);
+  iniciarAtualizacoes({
+    status: atualizaStatus,
+    sessoes: atualizaSessoes,
+    nuvem: () => {
+      if (NV.ativa) baixaNuvem();
+    },
+    imagem: () => imagemAtual(NV.ativa),
+  });
+}
+$("modo-exib").value = lerModoSalvo();
+definirModo($("modo-exib").value);
+$("modo-exib").onchange = (ev) => {
+  definirModo(ev.target.value);
+  aplicaModo();
+};
+aplicaModo();

@@ -139,7 +139,9 @@ Depois, abra `http://<ip-do-raspberry>:8000` no navegador da rede.
 - **Gravação automática por presença:** interruptor. Só liga com o piso vazio definido.
 - **Foto / Gravar / Parar:** gravações manuais, com a mesma estrutura de passagem.
 - **Calibração:** formulário com largura, altura e distância do objeto. Com a área desenhada na imagem, o objeto é medido dentro dela.
-- **Sessões:** lista das passagens, com quadros, tamanho e link para baixar os arquivos.
+- **Sessões:** lista das passagens, com quadros, tamanho bruto (como o sensor entregou), tamanho em disco, redução pela compactação e link para baixar os arquivos.
+- **Operação:** espaço em disco e estimativa de gravação restante, temperatura da CPU, memória livre, última passagem, quadros perdidos, compactações pendentes e alertas. A taxa atual de gravação aparece junto da passagem em curso: taxa cheia ou reduzida (animal parado).
+- **Exibição:** *tempo real* (vídeo ao vivo e atualizações rápidas) ou *resumo* (uma imagem a cada 5 s e estado mais lento). O resumo basta para saber se está tudo funcionando e economiza a CPU do Raspberry. A escolha fica salva no navegador.
 
 ## API HTTP
 

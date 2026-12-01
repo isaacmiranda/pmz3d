@@ -14,6 +14,7 @@ import queue
 import shutil
 import threading
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -37,6 +38,8 @@ class Gravador:
         self.stop_flag = False  # parada pedida; efetivada pela thread de recepção
         self.fila = queue.Queue(maxsize=QUEUE_MAX)
         self.compactar_q = queue.Queue()
+        self.ultima = None  # resumo da última passagem fechada (para a operação)
+        self.perdidos_total = 0  # quadros descartados por fila cheia, desde o início
         self._writer = threading.Thread(target=self._escreve, daemon=True)
         self._compactor = threading.Thread(target=self._compacta, daemon=True)
 
@@ -106,6 +109,7 @@ class Gravador:
         except queue.Full:
             with self.lock:
                 rec["perdidos"] += 1
+                self.perdidos_total += 1
             return
         with self.lock:
             rec["count"] = i + 1
@@ -123,12 +127,24 @@ class Gravador:
                 "salvos": rec["salvos"],
                 "perdidos": rec["perdidos"],
                 "decorrido_s": round(time.time() - rec["started"], 1),
+                "taxa_fps": _taxa(rec["instantes"]),
                 "erro": rec["erro"],
                 "parando": self.stop_flag,
             }
 
     def tamanho_fila(self):
         return self.fila.qsize()
+
+    def compactacoes_pendentes(self):
+        return self.compactar_q.qsize()
+
+    def resumo_geral(self):
+        """Totais e última passagem, para a tela de operação."""
+        with self.lock:
+            return {
+                "ultima": None if self.ultima is None else dict(self.ultima),
+                "perdidos_total": self.perdidos_total,
+            }
 
     def esperar_escrita(self):
         """Espera a fila de escrita esvaziar e encerra a thread de escrita."""
@@ -178,6 +194,7 @@ class Gravador:
         rec["frames"].append({"indice": i, "t": ts})
         with self.lock:
             rec["salvos"] = len(rec["frames"])
+            rec["instantes"].append(ts)
         if (i + 1) % DISK_CHECK_EVERY == 0 and shutil.disk_usage(
             self.out_dir
         ).free < MIN_FREE_BYTES:
@@ -207,6 +224,14 @@ class Gravador:
             perdidos = rec["perdidos"]
             erro = rec["erro"]
         meta = manifesto.montar(rec, perdidos, erro, time.time(), self.alcance)
+        with self.lock:
+            self.ultima = {
+                "nome": rec["name"],
+                "inicio": rec["inicio_iso"],
+                "quadros": len(rec["frames"]),
+                "perdidos": perdidos,
+                "valida": meta["validade"]["passagem_valida"],
+            }
         try:
             with open(os.path.join(rec["dir"], ARQ_META), "w", encoding="utf-8") as f:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
@@ -227,6 +252,14 @@ class Gravador:
                 compactacao.registra_no_manifesto(pasta)
             except OSError as e:
                 print("erro ao compactar", pasta, e, flush=True)
+
+
+def _taxa(instantes):
+    """Quadros por segundo nos últimos quadros salvos, ou None se ainda não há dados."""
+    if len(instantes) < 2:
+        return None
+    duracao = instantes[-1] - instantes[0]
+    return round((len(instantes) - 1) / duracao, 1) if duracao > 0 else None
 
 
 def _nome_passagem(agora):
@@ -270,6 +303,7 @@ def _novo_registro(pasta, dia, origem, auto, max_frames, agora, vista, piso_vazi
         "fconf": None,
         "forma": None,
         "fechado": False,
+        "instantes": deque(maxlen=60),  # instantes dos últimos quadros salvos (taxa atual)
         "avaliacoes": 0,  # avaliações de presença desta passagem (gatilho)
         "inteiro_n": 0,  # avaliações com o animal inteiro na imagem
         "toca_n": 0,  # avaliações com o animal encostando na borda

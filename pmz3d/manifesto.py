@@ -147,6 +147,44 @@ def montar(rec, perdidos, erro, fim, alcance_mm):
     }
 
 
+def tamanhos(meta, pasta):
+    """Tamanho bruto da passagem (como o sensor entregou) e o que está em disco agora.
+
+    O bruto é calculado pelo manifesto: quadros x altura x largura x tipo de dado.
+    Depois da compactação, o disco guarda o .gz; a redução é o ganho real.
+    """
+    sensor = meta.get("sensor") or {}
+    forma = sensor.get("forma") or (meta.get("profundidade") or {}).get("forma")
+    quadros = (meta.get("captura") or {}).get("quadros_salvos", meta.get("quadros")) or 0
+    if not forma or not quadros:
+        return {
+            "bytes_brutos": None,
+            "bytes_em_disco": None,
+            "compactada": False,
+            "reducao_pct": None,
+        }
+    h, w = forma
+    bruto = quadros * h * w * 2  # profundidade uint16
+    if (
+        sensor.get("confianca") is not None
+        or os.path.exists(os.path.join(pasta, ARQ_CONF + ".gz"))
+        or os.path.exists(os.path.join(pasta, ARQ_CONF))
+    ):
+        bruto += quadros * h * w * 4  # confiança float32
+    em_disco = 0
+    for n in os.listdir(pasta):
+        if n != ARQ_META:
+            em_disco += os.path.getsize(os.path.join(pasta, n))
+    compactada = os.path.exists(os.path.join(pasta, ARQ_PROF + ".gz"))
+    reducao = round(100 * (1 - em_disco / bruto), 1) if bruto else None
+    return {
+        "bytes_brutos": bruto,
+        "bytes_em_disco": em_disco,
+        "compactada": compactada,
+        "reducao_pct": reducao,
+    }
+
+
 def listar_sessoes(out_dir, atual=None):
     """Passagens gravadas, mais recentes primeiro.
 
@@ -163,6 +201,7 @@ def listar_sessoes(out_dir, atual=None):
                 total += e.stat().st_size
         meta = ler_meta(pasta) or {}
         quadros = (meta.get("captura") or {}).get("quadros_salvos", meta.get("quadros"))
+        tam = tamanhos(meta, pasta)
         saida.append(
             {
                 "nome": nome,
@@ -170,6 +209,7 @@ def listar_sessoes(out_dir, atual=None):
                 "bytes": total,
                 "quadros": quadros,
                 "gravando": nome == atual,
+                **tam,
             }
         )
 

@@ -110,3 +110,6 @@
   a { color: var(--azul); }
   .vazio { color: var(--sub); font-size: .9rem; }
   @media (max-width: 520px) { .botoes button { font-size: .85rem; } }
+
+.alertas { list-style: none; padding: 0; margin: 12px 0 0; }
+.alertas li { color: var(--ambar); font-size: .9rem; margin: 4px 0; }
