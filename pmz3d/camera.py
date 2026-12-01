@@ -47,7 +47,9 @@ class TofCamera:
     alimentam quadros diretamente por `_processa_quadro`.
     """
 
-    def __init__(self, max_range, out_dir, save_png=False, iniciar_camera=True):
+    def __init__(
+        self, max_range, out_dir, save_png=False, iniciar_camera=True, ligada_no_inicio=False
+    ):
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
         self.range = max_range
@@ -77,13 +79,58 @@ class TofCamera:
 
         self.proc = None
         self.pipe_recv = None
-        if iniciar_camera:
-            self._iniciar_processo(max_range)
-        self.gravador.iniciar_threads(compactar=iniciar_camera)
         self.thread = None
-        if iniciar_camera:
-            self.thread = threading.Thread(target=self._loop, daemon=True)
-            self.thread.start()
+        # Câmera desligada por padrão (economia de energia): o operador liga pela página.
+        # iniciar_camera=False é o modo de teste: os quadros são alimentados direto.
+        self._ligada = False
+        self._desligando = False
+        self.gravador.iniciar_threads(compactar=iniciar_camera)
+        if not iniciar_camera:
+            self._ligada = True
+        elif ligada_no_inicio:
+            self.ligar()
+
+    @property
+    def ligada(self):
+        return self._ligada
+
+    def ligar(self):
+        """Sobe o processo da câmera e a thread de recepção. Idempotente."""
+        with self.lock:
+            if self._ligada:
+                return
+        self._desligando = False
+        self._iniciar_processo(self.range)  # levanta RuntimeError se a câmera não abrir
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+        with self.lock:
+            self._ligada = True
+
+    def desligar(self):
+        """Encerra a gravação em curso, derruba o processo da câmera e zera o estado de quadros."""
+        self.gatilho.ativo = False
+        self.gatilho.fecha()
+        rec, _ = self.gravador.atual()
+        if rec is not None:
+            self.gravador.fechar(rec)  # a thread de escrita ainda grava o que estava na fila
+        with self.lock:
+            if not self._ligada:
+                return
+            self._desligando = True
+        if self.proc is not None:
+            self.proc.terminate()
+            self.proc.join(timeout=5)
+        if self.thread is not None:
+            self.thread.join(timeout=3)
+        with self.lock:
+            self._ligada = False
+            self.fps = 0.0
+            self.proc = None
+            self.thread = None
+
+    def _exige_ligada(self):
+        if not self._ligada:
+            raise RuntimeError("câmera desligada: ligue a câmera primeiro")
 
     def _iniciar_processo(self, max_range):
         ctx = mp.get_context("spawn")  # processo limpo, sem herdar threads do servidor
@@ -105,7 +152,8 @@ class TofCamera:
             try:
                 data = self.pipe_recv.recv_bytes()  # libera o GIL enquanto espera
             except (EOFError, OSError):
-                print("câmera parou: o processo da câmera não responde mais", flush=True)
+                if not self._desligando:
+                    print("câmera parou: o processo da câmera não responde mais", flush=True)
                 with self.lock:
                     self.fps = 0.0
                 break
@@ -229,6 +277,7 @@ class TofCamera:
         imagem.salvar_vista(nova)
 
     def referencia(self):
+        self._exige_ligada()
         d, _ = self._quadro_vista()
         if d is None:
             raise RuntimeError("ainda sem quadro")
@@ -236,6 +285,8 @@ class TofCamera:
             self.ref = d.copy()
 
     def set_gatilho(self, ativo):
+        if ativo:
+            self._exige_ligada()
         if ativo and self.ref is None:
             raise RuntimeError("defina o piso vazio antes de ativar o gatilho automático")
         self.gatilho.ativo = bool(ativo)
@@ -292,6 +343,7 @@ class TofCamera:
         erro = gravando["erro"] if gravando else None
         return {
             "alcance_mm": self.range,
+            "camera": {"ligada": self._ligada},
             "fps": fps,
             "quadros_recebidos": total,
             "quadro_ha_s": quadro_ha_s,
@@ -350,6 +402,7 @@ class TofCamera:
     # ---------- comandos de gravação ----------
 
     def start(self, max_frames=None, origem="MANUAL"):
+        self._exige_ligada()
         vista, piso = self._contexto_passagem()
         return self.gravador.abrir(origem, max_frames=max_frames, vista=vista, piso_vazio=piso)
 
@@ -368,6 +421,7 @@ class TofCamera:
     # ---------- calibração ----------
 
     def calibrar(self, largura, altura, distancia, area_frac=None):
+        self._exige_ligada()
         """Calibração com objeto de tamanho conhecido, sobre os últimos quadros.
 
         area_frac: (x0, y0, x1, y1) em frações da imagem exibida; sem área, o objeto

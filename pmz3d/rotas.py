@@ -98,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
         self._envia(self.pagina, "text/html; charset=utf-8")
 
     def _instantaneo(self):
+        if not self.cam.ligada:
+            return self._erro("câmera desligada: ligue a câmera primeiro", 409)
         jpg = self.cam.instantaneo_jpg()
         if jpg is None:
             return self._erro("ainda sem quadro", 503)
@@ -138,6 +140,8 @@ class Handler(BaseHTTPRequestHandler):
     def _stream(self):
         """Pré-visualização MJPEG. Só é gerada enquanto há um navegador pedindo."""
         cam = self.cam
+        if not cam.ligada:
+            return self._erro("câmera desligada: ligue a câmera primeiro", 409)
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-cache")
@@ -206,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
                 ),
                 "/api/gravar/iniciar": lambda: self._json({"sessao": self.cam.start()}),
                 "/api/gravar/parar": lambda: self._json({"sessao": self.cam.stop()}),
+                "/api/camera/ligar": self._camera_ligar,
+                "/api/camera/desligar": self._camera_desligar,
                 "/api/referencia": self._referencia,
                 "/api/gatilho": lambda: self._gatilho(q),
                 "/api/config": lambda: self._config(q),
@@ -216,6 +222,14 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self._erro(str(e), 409)
         self.send_error(404)
+
+    def _camera_ligar(self):
+        self.cam.ligar()
+        self._json({"ligada": self.cam.ligada})
+
+    def _camera_desligar(self):
+        self.cam.desligar()
+        self._json({"ligada": self.cam.ligada})
 
     def _referencia(self):
         self.cam.referencia()

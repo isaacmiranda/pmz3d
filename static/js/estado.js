@@ -61,6 +61,18 @@ function atualizaCabecalho(s) {
   }
 }
 
+/** Câmera desligada por padrão: sem ela, captura, calibração e gatilho ficam bloqueados. */
+const DEPENDEM_DA_CAMERA = ["foto", "ini", "par", "ref", "cal-area", "cal-go"];
+
+function atualizaCamera(ligada) {
+  $("cam").textContent = ligada ? "Desligar câmera" : "Ligar câmera";
+  $("cam").disabled = false;
+  $("cam-estado").textContent = ligada
+    ? "ligada: captura liberada."
+    : "desligada: ligue para liberar foto, gravação e calibração.";
+  if (!ligada) for (const id of DEPENDEM_DA_CAMERA) $(id).disabled = true;
+}
+
 function atualizaPresenca(s) {
   $("ref-txt").textContent = "piso vazio: " + (s.referencia ? "definido" : "não definido");
   const p = s.presenca;
@@ -125,6 +137,7 @@ export async function atualizaStatus() {
     $("ini").disabled = !!g;
     $("foto").disabled = !!g;
     $("par").disabled = !g || g.parando;
+    atualizaCamera(!!(s.camera && s.camera.ligada));
     mostraOperacao(s);
   } catch (e) {
     pill("p-con", "err", "sem conexão com o Raspberry");
@@ -238,3 +251,12 @@ export async function acao(url, texto) {
 $("foto").onclick = () => acao("/api/foto", "Foto salva");
 $("ini").onclick = () => acao("/api/gravar/iniciar", "Gravação iniciada");
 $("par").onclick = () => acao("/api/gravar/parar", "Parando gravação");
+
+// ---------- energia da câmera ----------
+$("cam").onclick = () => {
+  const ligar = $("cam").textContent.startsWith("Ligar");
+  $("cam").disabled = true;
+  if (ligar) msg("Ligando a câmera… pode levar até 45 s.");
+  acao(ligar ? "/api/camera/ligar" : "/api/camera/desligar",
+       ligar ? "Câmera ligada" : "Câmera desligada");
+};
