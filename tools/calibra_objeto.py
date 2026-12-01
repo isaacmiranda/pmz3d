@@ -88,10 +88,22 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=Non
     y0, y1 = np.percentile(ys, [1, 99])
     w_px = float(x1 - x0 + 1)
     h_px = float(y1 - y0 + 1)
-    toca = bool(mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any())
-    # recusa o que não é um objeto plano e inteiro na cena
-    if toca:
-        raise ValueError("o objeto toca a borda da imagem: afaste a câmera ou use um objeto menor")
+    if area is not None:
+        # com área desenhada, o objeto não pode encostar nas bordas da área
+        x0, y0, x1, y1 = area
+        x0, y0 = max(0, x0), max(0, y0)
+        x1, y1 = min(w, x1), min(h, y1)
+        toca = bool(mask[y0].any() or mask[y1 - 1].any() or mask[:, x0].any() or mask[:, x1 - 1].any())
+        if toca:
+            raise ValueError("a mesma distância aparece até as bordas da área: outra superfície "
+                             "está a ~%d mm, perto do objeto. Afaste o objeto da superfície, "
+                             "use uma distância diferente ou aponte a câmera para um fundo mais longe"
+                             % round(distancia_mm))
+    else:
+        toca = bool(mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any())
+        # recusa o que não é um objeto plano e inteiro na cena
+        if toca:
+            raise ValueError("o objeto toca a borda da imagem: afaste a câmera ou use um objeto menor")
     preenchimento = mask.sum() / (w_px * h_px)
     if preenchimento < 0.8:
         raise ValueError("a região encontrada não é um retângulo (preenchimento %d%%): "
