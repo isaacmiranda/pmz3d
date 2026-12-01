@@ -64,9 +64,29 @@ def sistema():
     return {"temperatura_c": temperatura_c(), "ram_livre_mb": ram_livre_mb(), "carga": carga}
 
 
-def alertas(disco_info, sistema_info, ultima=None, camera_parada=False, erro=None):
+def alertas(
+    disco_info,
+    sistema_info,
+    ultima=None,
+    camera_parada=False,
+    erro=None,
+    alimentacao=None,
+    queda=None,
+):
     """Lista de alertas para o operador. Lista vazia quando está tudo bem."""
     avisos = []
+    aviso_alim = alerta_alimentacao(alimentacao)
+    if aviso_alim:
+        avisos.append(aviso_alim)
+    if queda:
+        avisos.append(
+            f"câmera caiu às {queda['hora']} (código {queda['codigo']}): "
+            + (
+                "subtensão recente"
+                if alimentacao and alimentacao["subtensao_ja_ocorreu"]
+                else "causa não identificada"
+            )
+        )
     if disco_info["livre_pct"] < ALERTA_DISCO_PCT:
         avisos.append(f"pouco espaço em disco: {disco_info['livre_gb']} GB livres")
     temp = sistema_info.get("temperatura_c")
@@ -79,3 +99,58 @@ def alertas(disco_info, sistema_info, ultima=None, camera_parada=False, erro=Non
     if erro:
         avisos.append(f"erro na gravação: {erro}")
     return avisos
+
+
+# ---------- alimentação e quedas (diagnóstico do Raspberry) ----------
+
+# bits de `vcgencmd get_throttled` (documentação do Raspberry Pi)
+BIT_SUBTENSAO_AGORA = 0x1
+BIT_LIMITADO_AGORA = 0x4
+BIT_SUBTENSAO_OCORREU = 0x10000
+BIT_LIMITADO_OCORREU = 0x40000
+
+_cache_throttled = {"t": 0.0, "v": None}
+
+
+def decodifica_throttled(valor):
+    """Dicionário com os estados de alimentação a partir do valor hexadecimal do vcgencmd."""
+    return {
+        "subtensao_agora": bool(valor & BIT_SUBTENSAO_AGORA),
+        "limitado_agora": bool(valor & BIT_LIMITADO_AGORA),
+        "subtensao_ja_ocorreu": bool(valor & BIT_SUBTENSAO_OCORREU),
+        "limitado_ja_ocorreu": bool(valor & BIT_LIMITADO_OCORREU),
+        "bruto": hex(valor),
+    }
+
+
+def le_throttled(agora=None, intervalo_s=10.0):
+    """Estado de alimentação do Pi (cacheado por intervalo_s). None fora do Raspberry."""
+    import time
+
+    agora = time.time() if agora is None else agora
+    if agora - _cache_throttled["t"] < intervalo_s:
+        return _cache_throttled["v"]
+    v = None
+    try:
+        import subprocess
+
+        saida = subprocess.run(
+            ["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2
+        ).stdout
+        if "=" in saida:
+            v = decodifica_throttled(int(saida.split("=", 1)[1].strip(), 16))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        v = None
+    _cache_throttled.update(t=agora, v=v)
+    return v
+
+
+def alerta_alimentacao(estado):
+    """Texto de alerta quando há subtensão agora ou já ocorreu (None quando está tudo bem)."""
+    if not estado:
+        return None
+    if estado["subtensao_agora"]:
+        return "subtensão de alimentação agora: troque a fonte (5 V / 2,5 A ou mais)"
+    if estado["subtensao_ja_ocorreu"]:
+        return "subtensão de alimentação ocorreu desde o último boot: verifique a fonte"
+    return None

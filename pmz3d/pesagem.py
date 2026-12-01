@@ -99,3 +99,71 @@ def _get(obj, chave):
     if isinstance(obj, dict):
         return obj.get(chave)
     return getattr(obj, chave, None)
+
+
+# ---------- passagens gravadas, índice, relatório e conferência ----------
+
+
+def passagem_de_manifesto(nome, meta):
+    """Resumo de uma passagem para a associação, a partir do metadata.json."""
+    from datetime import datetime as _dt
+
+    ev = meta.get("evento", {})
+    ciclo = meta.get("ciclo") or {}
+    eids = [e.get("id_animal") for e in ciclo.get("epcs", []) if e.get("id_animal")]
+    if not eids and ev.get("epc"):
+        eids = [ev["epc"]]
+    inicio = _dt.fromisoformat(ev["inicio"]).timestamp() if ev.get("inicio") else None
+    return {
+        "id": nome,
+        "inicio": inicio,
+        "epcs": eids,
+        "id_animal": ev.get("id_animal", "UNKNOWN"),
+        "valida": (meta.get("validade") or {}).get("passagem_valida"),
+    }
+
+
+def conferencias_ler(caminho):
+    """Conferências já feitas pelo operador: {passagem: {"conferido_por": ..., "quando": ...}}."""
+    import json
+
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def conferencias_gravar(caminho, dados):
+    import json
+
+    with open(caminho, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=2)
+
+
+def indice(pesagens, passagens, conferencias=None):
+    """Associação completa, com o nome do operador quando a passagem já foi conferida."""
+    conferencias = conferencias or {}
+    linhas = associa(pesagens, passagens)
+    for linha in linhas:
+        c = conferencias.get(linha["passagem"]) if linha["passagem"] else None
+        if c:
+            linha["conferido_por"] = c.get("conferido_por")
+            linha["quando"] = c.get("quando")
+    return linhas
+
+
+def relatorio(linhas, passagens):
+    """Pendências: pesagens sem passagem, passagens sem pesagem e associações por horário."""
+    com_peso = {linha["passagem"] for linha in linhas if linha["passagem"]}
+    return {
+        "pesagens_sem_passagem": [linha for linha in linhas if linha["metodo"] == "sem_passagem"],
+        "passagens_sem_pesagem": [
+            p["id"] for p in passagens if p["id"] not in com_peso and p.get("valida") is not False
+        ],
+        "para_conferir": [
+            linha
+            for linha in linhas
+            if linha["metodo"] == "horario" and not linha.get("conferido_por")
+        ],
+    }

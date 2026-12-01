@@ -12,6 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from . import esquema
 from .config import RAIZ
 from .imagem import validar_vista
 
@@ -75,6 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/instantaneo.jpg": self._instantaneo,
             "/api/calibracao": lambda: self._json(self.cam.ultima_calibracao()),
             "/api/calibracao/comparacao": lambda: self._comparacao(q),
+            "/api/passagens": lambda: self._json(esquema.lista(self.cam.gravador.out_dir)),
         }
         if caminho in rotas:
             return rotas[caminho]()

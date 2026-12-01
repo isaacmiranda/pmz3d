@@ -16,6 +16,7 @@ from .config import (
     FOV_V_DEG,
     GATILHO_DEBOUNCE,
     GATILHO_PASSO,
+    GXIVISION_BASELINE_MM,
     HISTERESE_AVALIACOES,
     IOU_MOVIMENTO,
     MASCARA_QUADROS,
@@ -79,12 +80,15 @@ def montar(rec, perdidos, erro, fim, alcance_mm):
         for n in sorted(os.listdir(rec["dir"]))
         if n != ARQ_META
     ]
+    ciclo = rec.get("ciclo")
+    epc = ciclo["epcs"][0]["id_animal"] if ciclo and ciclo["epcs"] else None
+    id_animal = ciclo["id_animal"] if ciclo else "UNKNOWN"
     return {
         "versao_formato": 1,
         "versao_software": VERSAO_SOFTWARE,
         "evento": {
-            "epc": None,  # leitura RFID: ainda não integrada
-            "id_animal": "UNKNOWN",
+            "epc": epc,  # primeira leitura RFID da passagem; None sem brinco
+            "id_animal": id_animal,
             "origem_gatilho": rec["origem"],  # MANUAL, FOTO ou GATILHO_PRESENCA
             "inicio": rec["inicio_iso"],
             "fim": iso(fim),
@@ -140,6 +144,8 @@ def montar(rec, perdidos, erro, fim, alcance_mm):
             "debounce_quadros": GATILHO_DEBOUNCE,
             "passo": GATILHO_PASSO,
         },
+        "ciclo": ciclo,  # None para passagens fora do controlador do lote
+        "estereo": {"baseline_mm": GXIVISION_BASELINE_MM},
         "validade": validade(rec, len(frames)),
         "associacao_peso": {"peso_kg": None, "metodo": None},
         "arquivos": arquivos,

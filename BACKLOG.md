@@ -197,3 +197,27 @@ Os animais podem não ter brinco RFID UHF. O sistema tem de gravar e validar pas
 - **Lentes:** ao longo do eixo maior do pórtico, não longe do corredor.
 - **Diagnóstico do Pi (novo, P0):** subtensão ativa (`throttled=0x50005`); "câmera parou" 18 vezes no log, sempre seguido de reinício. Trocar a fonte antes de qualquer ajuste de software.
 - **Pi, pendente:** aplicar `pmz3d/` com `--out auto` (exige reinício do servidor, com coleta parada).
+
+## Rodada final (2026-12-01): o que ficou pronto na VM
+
+- **LiDAR TOFSense (G-5):** `pmz3d/lidar.py` decodifica o quadro (protocolo do exemplo do fabricante), classifica piso e animal e gera eventos do ciclo. Testes em `tests/test_lidar.py`. Falta testar com o sensor no Pi.
+- **Bateria (E-1, E-2):** `pmz3d/adc.py` (ADS1115) e `pmz3d/bateria.py` (monitor em segundo plano, desligado até o divisor ser montado). `BATERIA_DESLIGA_SO` fica desligado.
+- **Desligamento seguro (E-2):** `TofCamera.close()` agora usa `encerra_com_seguranca`, acionado pelo SIGTERM.
+- **Diagnóstico do Pi:** o painel mostra subtensão (agora e já ocorrida) e a hora e o código da última queda da câmera.
+- **Ciclo ligado aos registros (G-1, G-2):** `pmz3d/lote.py` abre e fecha as passagens do ciclo e grava os campos no manifesto; a ligação entre passagens é corrigida no arquivo quando a seguinte abre.
+- **Simulador (G-8):** `pmz3d/simulador.py` com cinco cenários, inclusive dois animais sem brinco. Serve de regressão (T-2 parcial: não há replay de passagens reais).
+- **Pesagem (W-1, W-2, W-3):** `tools/pesagem.py` com `indice`, `relatorio` e `conferir`. Horário do CSV é local do Pi (America/Sao_Paulo).
+- **API de passagens (M2-1):** `/api/passagens`, registros validados contra o esquema (`pmz3d/esquema.py`). Confiança sai como null até ser medida.
+- **Linha de base (Q-5):** 160 mm nos metadados de cada passagem.
+- **Deploy (O-2):** `deploy/atualizar.sh` não para o servidor se houver gravação em curso; `--forcar` para forçar. Testado com comandos falsos.
+- **Manual e ata (X-3, X-4):** `docs/operador.md` e `docs/ata_decisoes.md`.
+- **README (X-1):** módulos novos listados.
+
+**Não feito e por quê:**
+
+- X-2 (correções no `ideia.md`): o arquivo é seu e não rastreado; não o alterei.
+- T-3 (cobertura): o `coverage` não está instalado na VM.
+- M-4, M-5, M-11 medidos no Pi: precisam do sensor e do equipamento.
+- Parsers do LD2450 e da GXIVISION: sem protocolo do fabricante (o LD2450 e a GXIVISION não vieram com biblioteca).
+- Integração de LiDAR, radar e RFID no servidor: os eventos existem, mas falta a fonte de sensores no Pi.
+- Verificar o `atualizar.sh` no Pi real.

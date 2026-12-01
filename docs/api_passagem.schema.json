@@ -3,16 +3,79 @@
   "title": "Passagem PMZ3D",
   "description": "Registro de uma passagem para integração (P-7). Rascunho do M1; campos de confiança e peso ainda sujeitos a calibração.",
   "type": "object",
-  "required": ["id", "id_animal", "inicio", "peso_kg", "confianca"],
+  "required": [
+    "id",
+    "id_animal",
+    "inicio",
+    "peso_kg",
+    "confianca"
+  ],
   "properties": {
-    "id": {"type": "string", "description": "Nome da pasta da passagem (AAAA-MM-DD/ID_T0)."},
-    "id_animal": {"type": "string", "description": "EID do RFID ou UNKNOWN."},
-    "inicio": {"type": "string", "format": "date-time", "description": "ISO 8601 com fuso."},
-    "peso_kg": {"type": ["number", "null"], "minimum": 0, "description": "Vem da pesagem manual associada; null se não houver."},
-    "confianca": {"type": "number", "minimum": 0, "maximum": 1, "description": "Indicador de confiança da associação. Unidade ainda não confirmada (pendência 3)."},
-    "associacao": {"type": "string", "enum": ["eid", "horario", "manual", "sem_passagem"]},
-    "fila": {"type": "boolean"},
-    "origem_gatilho": {"type": "string", "enum": ["RADAR_OU_LIDAR", "RFID", "MANUAL", "FOTO"]}
+    "id": {
+      "type": "string",
+      "description": "Nome da pasta da passagem (AAAA-MM-DD/ID_T0)."
+    },
+    "id_animal": {
+      "type": "string",
+      "description": "EID do RFID ou UNKNOWN."
+    },
+    "inicio": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 com fuso."
+    },
+    "peso_kg": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Vem da pesagem manual associada; null se não houver."
+    },
+    "confianca": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Indicador de confiança da associação. null enquanto não for medido (pendência 3)."
+    },
+    "associacao": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "eid",
+        "horario",
+        "manual",
+        "sem_passagem",
+        null
+      ]
+    },
+    "fila": {
+      "type": "boolean"
+    },
+    "origem_gatilho": {
+      "type": "string",
+      "enum": [
+        "RADAR_OU_LIDAR",
+        "RFID",
+        "MANUAL",
+        "FOTO",
+        "GATILHO_PRESENCA",
+        "CICLO_RADAR_LIDAR",
+        "CICLO_RFID"
+      ]
+    },
+    "identificacao": {
+      "type": "string",
+      "enum": [
+        "RFID",
+        "NENHUMA"
+      ]
+    }
   },
   "additionalProperties": false
 }

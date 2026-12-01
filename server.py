@@ -55,9 +55,33 @@ def resolve_destino(valor):
     return pasta
 
 
+def inicia_bateria(cam):
+    """Liga o monitor de bateria (ADS1115 via I2C), se o divisor estiver montado."""
+    import threading
+
+    from pmz3d.adc import ADS1115, LeitorBateria
+    from pmz3d.bateria import desliga_sistema, monitora
+    from pmz3d.config import BATERIA_ADC_HABILITADA
+
+    if not BATERIA_ADC_HABILITADA:
+        return None
+    import smbus2  # só no Raspberry com a placa ligada
+
+    leitor = LeitorBateria(ADS1115(smbus2.SMBus(1)))
+
+    def acao():
+        cam.desligar()
+        desliga_sistema()
+
+    parar = threading.Event()
+    threading.Thread(target=monitora, args=(leitor, acao, parar), daemon=True).start()
+    return parar
+
+
 def principal(argv=None):
     args = monta_argumentos(argv)
     cam = TofCamera(args.range, resolve_destino(args.out), save_png=args.png)
+    inicia_bateria(cam)
     Handler.cam = cam
     with open(os.path.join(RAIZ, "index.html"), "rb") as f:
         Handler.pagina = f.read()

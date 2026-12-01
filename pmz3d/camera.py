@@ -35,6 +35,7 @@ from .config import (
     PREVIEW_FPS,
     VIEWER_TIMEOUT,
 )
+from .desligamento import encerra_com_seguranca
 from .gatilho import Gatilho
 from .gravador import Gravador
 from .quadro import HDR, decodifica_cabecalho, partes
@@ -84,6 +85,7 @@ class TofCamera:
         # iniciar_camera=False é o modo de teste: os quadros são alimentados direto.
         self._ligada = False
         self._desligando = False
+        self.ultima_queda = None
         self.gravador.iniciar_threads(compactar=iniciar_camera)
         if not iniciar_camera:
             self._ligada = True
@@ -128,6 +130,14 @@ class TofCamera:
             self.proc = None
             self.thread = None
 
+    def _registra_queda(self):
+        """Guarda hora e código de saída do processo da câmera, para o painel mostrar a causa."""
+        codigo = None
+        if self.proc is not None:
+            self.proc.join(timeout=2)
+            codigo = self.proc.exitcode
+        self.ultima_queda = {"hora": time.strftime("%H:%M:%S"), "codigo": codigo}
+
     def _exige_ligada(self):
         if not self._ligada:
             raise RuntimeError("câmera desligada: ligue a câmera primeiro")
@@ -153,6 +163,7 @@ class TofCamera:
                 data = self.pipe_recv.recv_bytes()  # libera o GIL enquanto espera
             except (EOFError, OSError):
                 if not self._desligando:
+                    self._registra_queda()
                     print("câmera parou: o processo da câmera não responde mais", flush=True)
                 with self.lock:
                     self.fps = 0.0
@@ -365,8 +376,16 @@ class TofCamera:
                 "ultima_passagem": geral["ultima"],
                 "perdidos_total": geral["perdidos_total"],
                 "compactacoes_pendentes": self.gravador.compactacoes_pendentes(),
+                "alimentacao": operacao.le_throttled(),
+                "ultima_queda": self.ultima_queda,
                 "alertas": operacao.alertas(
-                    disco, sistema, geral["ultima"], camera_parada=camera_parada, erro=erro
+                    disco,
+                    sistema,
+                    geral["ultima"],
+                    camera_parada=camera_parada,
+                    erro=erro,
+                    alimentacao=operacao.le_throttled(),
+                    queda=self.ultima_queda,
                 ),
             },
         }
@@ -469,10 +488,13 @@ class TofCamera:
     # ---------- encerramento ----------
 
     def close(self):
+        """Encerramento seguro (SIGTERM ou Ctrl+C): fecha a passagem, espera a escrita, depois a câmera."""
         self.running = False
+        self.gatilho.ativo = False
+        self.gatilho.fecha()
+        encerra_com_seguranca(self.gravador)
         if self.proc is not None:
             self.proc.terminate()
             self.proc.join(timeout=5)
         if self.thread is not None:
             self.thread.join(timeout=5)
-        self.encerrar_gravacoes()

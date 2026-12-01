@@ -100,3 +100,20 @@ SAIDA_CICLO_S = 5.0  # s sem alvo nem leitura para considerar que o animal saiu 
 
 DESTINO_SSD_SUBPASTA = "tof_capturas"  # pasta criada dentro do SSD montado
 RFID_ANTENA_GANHO_DBI = 5.0  # ganho da antena do FM-503 (dBi), decidido pelo usuário
+
+# ---------- LiDAR TOFSense (protocolo do pacote Waveshare TOF_Laser_Range_Sensor_demo) ----------
+
+LIDAR_BAUD = 921600  # UART do exemplo de Raspberry Pi
+LIDAR_PISO_MM = 3300  # distância esperada até o piso (montagem a 3,30 m, decidido)
+LIDAR_TOLERANCIA_MM = 150  # PROPOSTO: menos que isto do piso conta como piso visível
+
+# ---------- bateria por ADC (ADS1115 via I2C; decisão: sem Arduino no M1) ----------
+
+BATERIA_ADC_HABILITADA = False  # ligar só quando o divisor resistivo estiver montado
+BATERIA_DIVISOR = 4.0  # PROPOSTO: tensão da bateria / tensão no ADC (ex.: 30 kΩ + 10 kΩ)
+ADS1115_ENDERECO = 0x48  # endereço I2C padrão (ADDR ao GND)
+GXIVISION_BASELINE_MM = 160  # linha de base da estéreo (decisão do usuário, 2026-12-01)
+BATERIA_DESLIGA_SO = (
+    False  # ao cortar por bateria baixa, também desliga o Raspberry (8.7); decidir antes de ligar
+)
+BATERIA_INTERVALO_S = 5.0  # período de leitura da bateria

@@ -262,6 +262,19 @@ dependem de sensores que não foram integrados:
 - `deploy/rotaciona_log.sh`: gira o `servidor.log` (usado por `deploy/iniciar.sh`).
 - `docs/api_passagem.schema.json`: esquema JSON da passagem para integração (P-7, rascunho).
 - `docs/seguranca.md`: notas de segurança dos emissores ópticos e RF.
+- `pmz3d/lidar.py`: decodificador do LiDAR TOFSense (quadro de 16 bytes, 921600 baud) e
+  classificação em piso ou animal, que gera os eventos do ciclo.
+- `pmz3d/lote.py` e `pmz3d/simulador.py`: liga o ciclo aos registros de gravação e testa
+  cenários do campo com eventos simulados (inclusive sem brinco).
+- `pmz3d/adc.py` e `pmz3d/bateria.py`: leitura da bateria pelo ADS1115 (I2C) e monitor em segundo
+  plano. Desligado até o divisor resistivo ser montado (`BATERIA_ADC_HABILITADA`).
+- `pmz3d/esquema.py`: registros da passagem no formato do esquema JSON, na rota `/api/passagens`.
+- `pmz3d/armazenamento.py`: escolhe o SSD USB, com cartão SD de reserva (`--out auto`).
+- `tools/pesagem.py`: índice, relatório e conferência da pesagem manual (`docs/operador.md`).
+- `deploy/atualizar.sh`: publica a versão no Pi, sem parar gravação em curso.
+
+Documentação: `docs/operador.md` (manual), `docs/ata_decisoes.md`, `docs/hardware.md`,
+`docs/dimensionamento_ssd.md`.
 
 Versões observadas no Pi: `deploy/versoes-pi.txt`.
 

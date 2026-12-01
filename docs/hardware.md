@@ -7,7 +7,7 @@ Dispositivos confirmados pelo usuário, com o papel de cada um no sistema.
 | Arducam ToF (profundidade) | 3,5 W, modo 4 m | Nuvem de profundidade; gatilho por presença (`gatilho.py`) | Funcionando no Pi |
 | GXIVISION estéreo | Módulo USB de visão estéreo 3D 720P, lente dupla, 2560×720 a 30 fps, mesmo quadro sincronizado, linha de base ajustável, lente 3 mm / 90° | Nuvem estéreo; referência geométrica | Driver pendente (G-6) |
 | HLK-LD2450 | Radar de 24 GHz, detecção de corpo humano e trajetória, alcance de 8 m | Gatilho antecipado (aproximação) e trajetória; abre passagem | Driver pendente (G-4) |
-| TOFSense-F2 | LiDAR | Detecta o piso entre animais (fronteira da fila) e confirma presença | Driver pendente (G-5) |
+| TOFSense-F2 | LiDAR, UART a 921600 baud | Detecta o piso entre animais (fronteira da fila) e confirma presença | Decodificador pronto (`pmz3d/lidar.py`), testado com o protocolo do exemplo do fabricante; falta testar com o sensor no Pi |
 | Fonkan FM-503 | Leitor UHF, 915–928 MHz, antena externa de 5 dBi (decidido) | Identificação por brinco RFID, quando o animal tem brinco | Driver pendente (G-3) |
 | Jetson Nano + ZED | — | Fora do M1 (adiado pelo usuário em 2026-12-01; muda a decisão C1 da equipe) | Fora do M1 |
 
@@ -44,3 +44,10 @@ O sistema precisa funcionar em locais onde os animais **não têm brinco RFID UH
 - **GXIVISION:** a linha de base é ajustável; o valor usado vai para os metadados da sessão (Q-5, faixa 120–200 mm).
 - **Alcance:** o LD2450 detecta até 8 m, e o pórtico tem 3,30 m de altura. A geometria da montagem precisa ser confirmada para o radar cobrir o corredor sem captar o que está fora dele.
 - **TOFSense-F2:** papel no M1 depende de a fronteira de piso ser confiável em campo.
+
+
+## LiDAR: protocolo
+
+O decodificador segue o exemplo Raspberry Pi/UART do pacote TOF_Laser_Range_Sensor_demo
+(quadro de 16 bytes, cabeçalho 0x57, soma de verificação). O pacote não entra no repositório
+(código de terceiros). Confirmar que o modelo é o TOFSense-F2 antes de usar em campo.
