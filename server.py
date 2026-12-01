@@ -21,6 +21,7 @@ Install_dependencies.sh do repositório ArduCAM/Arducam_tof_camera).
 import argparse
 import html
 import json
+import math
 import os
 import queue
 import shutil
@@ -40,6 +41,9 @@ PREVIEW_FPS = 10                    # teto da pré-visualização enviada ao nav
 VIEWER_TIMEOUT = 5.0                # s sem o stream ser pedido -> para de gerar JPEG
 QUEUE_MAX = 64                      # quadros esperando para ir ao disco
 PONTO_RAIO = 2                      # medição de ponto usa mediana de (2R+1)x(2R+1) pixels
+# campo de visão da ToF (levantado do documento de ideia). Aproximado: a calibrar.
+FOV_H_DEG = 62.8
+FOV_V_DEG = 37.9
 
 CTYPES = {
     ".png": "image/png",
@@ -287,6 +291,26 @@ class TofCamera:
         mm = float(np.median(v)) if v.size else None
         return mm, x, y
 
+    def nuvem(self, passo=2):
+        """Profundidade em uint16 (mm), subamostrada, e intrínsecas aproximadas (em resolução cheia)."""
+        with self.lock:
+            full = self.depth_last  # array novo a cada quadro; não é alterado
+        if full is None:
+            return None, None
+        h, w = full.shape
+        sub = np.nan_to_num(full[::passo, ::passo], nan=0.0, posinf=0.0, neginf=0.0)
+        sub = np.clip(sub, 0, 65535).astype("<u2")
+        info = {
+            "largura": int(sub.shape[1]),
+            "altura": int(sub.shape[0]),
+            "passo": passo,
+            "fx": (w / 2) / math.tan(math.radians(FOV_H_DEG / 2)),
+            "fy": (h / 2) / math.tan(math.radians(FOV_V_DEG / 2)),
+            "cx": (w - 1) / 2,
+            "cy": (h - 1) / 2,
+        }
+        return info, sub.tobytes()
+
     def point(self, fx, fy):
         with self.lock:
             mm, x, y = self._point_locked(fx, fy)
@@ -406,6 +430,22 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json({"erro": "coordenadas inválidas"}, 400)
             return self._json(self.cam.point(fx, fy))
+        if path == "/api/nuvem":
+            q = parse_qs(url.query)
+            try:
+                passo = min(max(int(q.get("passo", ["2"])[0]), 1), 4)
+            except ValueError:
+                return self._json({"erro": "passo inválido"}, 400)
+            info, body = self.cam.nuvem(passo)
+            if info is None:
+                return self._json({"erro": "ainda sem quadro"}, 503)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Nuvem", json.dumps(info))
+            self.end_headers()
+            return self.wfile.write(body)
         if path == "/api/legenda.png":
             return self._send(self.cam.legend_png, "image/png")
         if path.startswith("/arquivos/"):
