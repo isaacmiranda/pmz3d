@@ -45,8 +45,9 @@ def _config(servidor, query):
 
 
 def principal(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--servidor", default="http://192.168.0.16:8000")
     ap.add_argument("--largura", type=float, required=True)
     ap.add_argument("--altura", type=float, required=True)
@@ -61,8 +62,11 @@ def principal(argv=None):
     try:
         D = coleta_quadro(a.servidor, n=a.quadros)
     finally:
-        _config(a.servidor, f"rot={antiga['rot']}&fh={int(antiga['fh'])}"
-                            f"&fv={int(antiga['fv'])}&filtro={antiga['filtro']}")
+        _config(
+            a.servidor,
+            f"rot={antiga['rot']}&fh={int(antiga['fh'])}"
+            f"&fv={int(antiga['fv'])}&filtro={antiga['filtro']}",
+        )
 
     h, w = D.shape
     area = None
@@ -70,8 +74,9 @@ def principal(argv=None):
         x0, y0, x1, y1 = a.area
         area = (int(x0 * w), int(y0 * h), int(np.ceil(x1 * w)), int(np.ceil(y1 * h)))
     try:
-        r = calibracao.analisa(D, a.largura, a.altura, a.distancia,
-                               tolerancia_mm=CAL_TOLERANCIA_MM, area=area)
+        r = calibracao.analisa(
+            D, a.largura, a.altura, a.distancia, tolerancia_mm=CAL_TOLERANCIA_MM, area=area
+        )
     except ValueError as e:
         print(f"Erro: {e}")
         return 1

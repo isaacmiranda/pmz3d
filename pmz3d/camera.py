@@ -20,9 +20,20 @@ import cv2
 import numpy as np
 
 from . import calibracao, camera_proc, imagem, manifesto
-from .config import (CAL_QUADROS, CAL_TOLERANCIA_MM, CALIBRACAO, CALIBRACAO_HIST,
-                     FOV_H_DEG, FOV_V_DEG, HIST_MAX, MASCARA_QUADROS, PREVIEW_FPS,
-                     PRESENCA_DIF_MM, PRESENCA_FRAC, VIEWER_TIMEOUT)
+from .config import (
+    CAL_QUADROS,
+    CAL_TOLERANCIA_MM,
+    CALIBRACAO,
+    CALIBRACAO_HIST,
+    FOV_H_DEG,
+    FOV_V_DEG,
+    HIST_MAX,
+    MASCARA_QUADROS,
+    PRESENCA_DIF_MM,
+    PRESENCA_FRAC,
+    PREVIEW_FPS,
+    VIEWER_TIMEOUT,
+)
 from .gatilho import Gatilho
 from .gravador import Gravador
 from .quadro import HDR, decodifica_cabecalho, partes
@@ -43,13 +54,13 @@ class TofCamera:
 
         # visualização
         self.view = imagem.ler_vista()
-        self.hist = deque(maxlen=HIST_MAX)              # média temporal (visualização)
-        self.hist_cal = deque(maxlen=CAL_QUADROS)       # calibração: mais quadros, menos ruído
-        self.ref = None                                 # piso vazio, na orientação de quando foi tirado
+        self.hist = deque(maxlen=HIST_MAX)  # média temporal (visualização)
+        self.hist_cal = deque(maxlen=CAL_QUADROS)  # calibração: mais quadros, menos ruído
+        self.ref = None  # piso vazio, na orientação de quando foi tirado
         self._cache = None
         self.preview_jpg = None
         self.preview_seq = 0
-        self.viewer_seen = 0.0                          # último pedido do stream
+        self.viewer_seen = 0.0  # último pedido do stream
         self.depth_last = None
         self.last_ts = 0.0
         self.frames_total = 0
@@ -91,7 +102,7 @@ class TofCamera:
     def _loop(self):
         while self.running:
             try:
-                data = self.pipe_recv.recv_bytes()   # libera o GIL enquanto espera
+                data = self.pipe_recv.recv_bytes()  # libera o GIL enquanto espera
             except (EOFError, OSError):
                 print("câmera parou: o processo da câmera não responde mais", flush=True)
                 with self.lock:
@@ -102,8 +113,11 @@ class TofCamera:
     def _processa_quadro(self, data):
         """Caminho de um quadro: visualização, gatilho e gravação."""
         ts, h, w, tem_conf = decodifica_cabecalho(data)
-        depth = np.frombuffer(data, dtype="<u2", count=h * w, offset=HDR.size) \
-            .reshape(h, w).astype(np.float32)
+        depth = (
+            np.frombuffer(data, dtype="<u2", count=h * w, offset=HDR.size)
+            .reshape(h, w)
+            .astype(np.float32)
+        )
         with self.lock:
             visto = (ts - self.viewer_seen) < VIEWER_TIMEOUT
             self.depth_last = depth
@@ -164,8 +178,9 @@ class TofCamera:
         vista, _ = self._quadro_vista()
         if vista is None:
             return
-        ok, jpg = cv2.imencode(".jpg", imagem.colorir(vista, self.range),
-                               [cv2.IMWRITE_JPEG_QUALITY, 80])
+        ok, jpg = cv2.imencode(
+            ".jpg", imagem.colorir(vista, self.range), [cv2.IMWRITE_JPEG_QUALITY, 80]
+        )
         if ok:
             with self.cond:
                 self.preview_jpg = jpg.tobytes()
@@ -208,7 +223,7 @@ class TofCamera:
     def set_view(self, nova):
         with self.lock:
             self.view = dict(nova)
-            self.ref = None      # o piso vazio fica preso à orientação em que foi tirado
+            self.ref = None  # o piso vazio fica preso à orientação em que foi tirado
             self._cache = None
         imagem.salvar_vista(nova)
 
@@ -227,8 +242,7 @@ class TofCamera:
     def point(self, fx, fy):
         d, _ = self._quadro_vista()
         mm, x, y = imagem.ponto(d, fx, fy)
-        return {"mm": mm, "x": x, "y": y,
-                "resolucao": None if d is None else list(d.shape[::-1])}
+        return {"mm": mm, "x": x, "y": y, "resolucao": None if d is None else list(d.shape[::-1])}
 
     def nuvem(self, passo=2):
         """Profundidade (uint16, mm) orientada e subamostrada, com intrínsecas aproximadas."""
@@ -285,8 +299,7 @@ class TofCamera:
 
     def sessions(self):
         rec, _ = self.gravador.atual()
-        return manifesto.listar_sessoes(self.gravador.out_dir,
-                                        None if rec is None else rec["name"])
+        return manifesto.listar_sessoes(self.gravador.out_dir, None if rec is None else rec["name"])
 
     def safe_path(self, rel):
         """Caminho absoluto dentro da pasta de saída, ou None se escapar dela."""
@@ -336,10 +349,15 @@ class TofCamera:
         girado = vista["rot"] in (90, 270)
         try:
             r = calibracao.analisa(
-                D, largura, altura, distancia,
-                tolerancia_mm=CAL_TOLERANCIA_MM, area=area,
+                D,
+                largura,
+                altura,
+                distancia,
+                tolerancia_mm=CAL_TOLERANCIA_MM,
+                area=area,
                 fov_h_deg=FOV_V_DEG if girado else FOV_H_DEG,
-                fov_v_deg=FOV_H_DEG if girado else FOV_V_DEG)
+                fov_v_deg=FOV_H_DEG if girado else FOV_V_DEG,
+            )
         except ValueError as e:
             raise RuntimeError(str(e))
         r["area_selecionada"] = area_frac is not None

@@ -9,8 +9,7 @@ import warnings
 import cv2
 import numpy as np
 
-from .config import (CONFIG_VISUAL, M_BORDA, PONTO_RAIO, ROTS, FILTROS,
-                     VISTA_PADRAO)
+from .config import CONFIG_VISUAL, FILTROS, M_BORDA, PONTO_RAIO, ROTS, VISTA_PADRAO
 
 
 def validar_vista(v):
@@ -74,8 +73,9 @@ def ponto(d, fx, fy):
     h, w = d.shape
     x = min(max(int(fx * (w - 1)), 0), w - 1)
     y = min(max(int(fy * (h - 1)), 0), h - 1)
-    janela = d[max(0, y - PONTO_RAIO):y + PONTO_RAIO + 1,
-               max(0, x - PONTO_RAIO):x + PONTO_RAIO + 1]
+    janela = d[
+        max(0, y - PONTO_RAIO) : y + PONTO_RAIO + 1, max(0, x - PONTO_RAIO) : x + PONTO_RAIO + 1
+    ]
     validos = janela[np.isfinite(janela) & (janela > 0)]
     mm = float(np.median(validos)) if validos.size else None
     return mm, x, y

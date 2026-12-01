@@ -9,18 +9,17 @@ Uma thread separada compacta as passagens fechadas, quando o sistema está ocios
 """
 
 import json
-import cv2
 import os
 import queue
 import shutil
 import threading
 import time
 
+import cv2
 import numpy as np
 
 from . import compactacao, manifesto
-from .config import (ARQ_CONF, ARQ_META, ARQ_PROF, DISK_CHECK_EVERY, MIN_FREE_BYTES,
-                     QUEUE_MAX)
+from .config import ARQ_CONF, ARQ_META, ARQ_PROF, DISK_CHECK_EVERY, MIN_FREE_BYTES, QUEUE_MAX
 from .imagem import colorir
 
 # tipos de mensagem da fila de escrita
@@ -34,8 +33,8 @@ class Gravador:
         self.salvar_png = salvar_png
         os.makedirs(out_dir, exist_ok=True)
         self.lock = threading.Lock()
-        self.rec = None              # passagem em gravação, ou None
-        self.stop_flag = False       # parada pedida; efetivada pela thread de recepção
+        self.rec = None  # passagem em gravação, ou None
+        self.stop_flag = False  # parada pedida; efetivada pela thread de recepção
         self.fila = queue.Queue(maxsize=QUEUE_MAX)
         self.compactar_q = queue.Queue()
         self._writer = threading.Thread(target=self._escreve, daemon=True)
@@ -63,8 +62,9 @@ class Gravador:
             os.makedirs(pasta_dia, exist_ok=True)
             pasta = _pasta_livre(pasta_dia, _nome_passagem(agora))
             os.makedirs(pasta)
-            self.rec = _novo_registro(pasta, dia, origem, auto, max_frames, agora,
-                                      vista or {}, piso_vazio)
+            self.rec = _novo_registro(
+                pasta, dia, origem, auto, max_frames, agora, vista or {}, piso_vazio
+            )
             self.stop_flag = False
             return self.rec["name"]
 
@@ -169,16 +169,18 @@ class Gravador:
                 rec["fconf"].write(conf_b if conf_b is not None else bytes(4 * h * w))
             if self.salvar_png:
                 prof = np.frombuffer(dep_b, dtype="<u2").reshape(h, w).astype(np.float32)
-                cv2.imwrite(os.path.join(rec["dir"], f"frame_{i:05d}.png"),
-                            colorir(prof, self.alcance))
+                cv2.imwrite(
+                    os.path.join(rec["dir"], f"frame_{i:05d}.png"), colorir(prof, self.alcance)
+                )
         except OSError as e:
             self._falha(rec, f"erro ao gravar: {e}")
             return
         rec["frames"].append({"indice": i, "t": ts})
         with self.lock:
             rec["salvos"] = len(rec["frames"])
-        if (i + 1) % DISK_CHECK_EVERY == 0 and \
-                shutil.disk_usage(self.out_dir).free < MIN_FREE_BYTES:
+        if (i + 1) % DISK_CHECK_EVERY == 0 and shutil.disk_usage(
+            self.out_dir
+        ).free < MIN_FREE_BYTES:
             self._falha(rec, "disco cheio (mínimo 200 MB livres)")
 
     def _falha(self, rec, motivo):
@@ -252,23 +254,23 @@ def _novo_registro(pasta, dia, origem, auto, max_frames, agora, vista, piso_vazi
         "origem": origem,
         "auto": auto,
         "max": max_frames,
-        "count": 0,               # quadros colocados na fila
-        "salvos": 0,              # quadros já escritos no disco
-        "perdidos": 0,            # descartados por fila cheia
-        "descartados_taxa": 0,    # descartados pelo modo PARADO
-        "ult_ts": 0.0,            # instante do último quadro colocado na fila
+        "count": 0,  # quadros colocados na fila
+        "salvos": 0,  # quadros já escritos no disco
+        "perdidos": 0,  # descartados por fila cheia
+        "descartados_taxa": 0,  # descartados pelo modo PARADO
+        "ult_ts": 0.0,  # instante do último quadro colocado na fila
         "modos": [{"modo": modo, "desde": agora}],
-        "frames": [],             # só a thread de escrita mexe aqui
+        "frames": [],  # só a thread de escrita mexe aqui
         "started": agora,
         "inicio_iso": manifesto.iso(agora),
         "vista": dict(vista),
         "piso_vazio": piso_vazio,
         "erro": None,
-        "fdep": None,             # arquivos abertos pela thread de escrita
+        "fdep": None,  # arquivos abertos pela thread de escrita
         "fconf": None,
         "forma": None,
         "fechado": False,
-        "avaliacoes": 0,          # avaliações de presença desta passagem (gatilho)
-        "inteiro_n": 0,           # avaliações com o animal inteiro na imagem
-        "toca_n": 0,              # avaliações com o animal encostando na borda
+        "avaliacoes": 0,  # avaliações de presença desta passagem (gatilho)
+        "inteiro_n": 0,  # avaliações com o animal inteiro na imagem
+        "toca_n": 0,  # avaliações com o animal encostando na borda
     }

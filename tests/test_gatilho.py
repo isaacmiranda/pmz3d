@@ -42,7 +42,7 @@ def quadro(objeto, x0=80, largura=80, y0=60, altura=60, ruido=0.0, rng=None):
     if ruido and rng is not None:
         d += rng.normal(0, ruido, (H, W)).astype(np.float32)
     if objeto:
-        d[y0:y0 + altura, x0:x0 + largura] = 1000.0
+        d[y0 : y0 + altura, x0 : x0 + largura] = 1000.0
     return d
 
 
@@ -100,7 +100,7 @@ class TestGatilho(_ComPasta):
         sim = self._sim()
         sim.roteiro([(4, False), (3, True), (5, False)])
         sim.encerra()
-        (_, m), = _manifestos(self.pasta)
+        ((_, m),) = _manifestos(self.pasta)
         self.assertEqual(m["evento"]["origem_gatilho"], "GATILHO_PRESENCA")
         dur = m["captura"]["quadros_salvos"] / FPS
         self.assertGreaterEqual(dur, PRE_S + 3.0 - 0.4)
@@ -123,7 +123,7 @@ class TestGatilho(_ComPasta):
         sim.cam.stop()
         sim.quadro(False)
         sim.encerra()
-        (_, m), = _manifestos(self.pasta)
+        ((_, m),) = _manifestos(self.pasta)
         self.assertEqual(m["evento"]["origem_gatilho"], "MANUAL")
 
     def test_passagens_separadas_geram_duas_sessoes(self):
@@ -155,7 +155,7 @@ class TestGatilho(_ComPasta):
         prof = np.fromfile(os.path.join(p, ARQ_PROF), dtype="<u2")
         self.assertEqual(prof.size, n * H * W)
         self.assertEqual(len(m["frames"]), n)
-        self.assertEqual(int(prof[:H * W].reshape(H, W)[0, 0]), 2000)
+        self.assertEqual(int(prof[: H * W].reshape(H, W)[0, 0]), 2000)
 
 
 class TestMovimento(_ComPasta):
@@ -230,8 +230,9 @@ class TestCodificacao(unittest.TestCase):
     @staticmethod
     def _referencia(depth, conf, ts):
         h, w = depth.shape
-        dep16 = np.clip(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0),
-                        0, 65535).astype("<u2")
+        dep16 = np.clip(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0), 0, 65535).astype(
+            "<u2"
+        )
         corpo = HDR.pack(ts, h, w, 1 if conf is not None else 0) + dep16.tobytes()
         if conf is not None:
             corpo += conf.tobytes()
@@ -248,8 +249,9 @@ class TestCodificacao(unittest.TestCase):
 
     def test_mesmos_bytes_sem_confianca(self):
         d = quadro(True)
-        self.assertEqual(bytes(codifica_quadro(d.copy(), None, 2.0)),
-                         self._referencia(d.copy(), None, 2.0))
+        self.assertEqual(
+            bytes(codifica_quadro(d.copy(), None, 2.0)), self._referencia(d.copy(), None, 2.0)
+        )
 
 
 class TestCompactacao(unittest.TestCase):
@@ -280,8 +282,12 @@ class TestCompactacao(unittest.TestCase):
 class TestComparacaoCalibracao(unittest.TestCase):
     @staticmethod
     def _entrada(dist, fx):
-        return {"distancia_regua_mm": dist, "fx_com_regua": fx, "fy_com_regua": 240.0,
-                "objeto_mm": {"largura": 42.0, "altura": 28.0}}
+        return {
+            "distancia_regua_mm": dist,
+            "fx_com_regua": fx,
+            "fy_com_regua": 240.0,
+            "objeto_mm": {"largura": 42.0, "altura": 28.0},
+        }
 
     def test_precisa_de_duas_distancias(self):
         c = calibracao.comparar([self._entrada(180, 200.0)], 42.0, 28.0)
@@ -318,7 +324,9 @@ class TestMapa(unittest.TestCase):
     def test_validacao_rejeita_valores_invalidos(self):
         self.assertIsNone(imagem.validar_vista({"rot": 45, "fh": False, "fv": False, "filtro": 1}))
         self.assertIsNone(imagem.validar_vista({"rot": 0, "fh": False, "fv": False, "filtro": 2}))
-        self.assertIsNotNone(imagem.validar_vista({"rot": 270, "fh": True, "fv": False, "filtro": 9}))
+        self.assertIsNotNone(
+            imagem.validar_vista({"rot": 270, "fh": True, "fv": False, "filtro": 9})
+        )
 
 
 if __name__ == "__main__":

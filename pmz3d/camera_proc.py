@@ -7,8 +7,8 @@ Este processo só captura, codifica e envia cada quadro pelo pipe.
 
 import time
 
-import numpy as np
 import ArducamDepthCamera as ac
+import numpy as np
 
 from .quadro import codifica_quadro
 

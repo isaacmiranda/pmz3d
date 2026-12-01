@@ -1,16 +1,18 @@
+import { $ } from "./estado.js";
+
 // ---------- nuvem de pontos ----------
 // A profundidade chega como uint16 (mm), já orientada pelo servidor, e subamostrada.
 // O navegador converte em 3D com as intrínsecas aproximadas que o servidor envia,
 // e desenha num canvas puro (sem biblioteca externa).
 
-const NV = {
+export const NV = {
   ativa: false, busy: false, frame: 0,
   info: null, n: 0, xyz: null, zz: null,
   yaw: -0.6, pitch: 0.35, zoom: 1, auto: false,
   arrasto: null, zmin: 0, zmax: 1, R: 1,
 };
 
-function agendaPintura() {
+export function agendaPintura() {
   if (NV.frame) return;
   NV.frame = requestAnimationFrame(() => {
     NV.frame = 0;
@@ -92,7 +94,7 @@ function pintaNuvem() {
   }
 }
 
-async function baixaNuvem() {
+export async function baixaNuvem() {
   if (!NV.ativa || NV.busy) return;
   NV.busy = true;
   try {
@@ -111,7 +113,7 @@ async function baixaNuvem() {
   }
 }
 
-function vista(modo) {
+export function vista(modo) {
   NV.ativa = modo === "3d";
   $("tab-img").classList.toggle("ativo", !NV.ativa);
   $("tab-3d").classList.toggle("ativo", NV.ativa);

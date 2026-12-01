@@ -24,12 +24,23 @@ def monta_argumentos(argv=None):
     ap = argparse.ArgumentParser(description="Visualizador e gravador da Arducam ToF")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--range", type=int, choices=[2000, 4000], default=4000,
-                    help="alcance da câmera em mm (2000 ou 4000)")
-    ap.add_argument("--out", default=os.path.expanduser("~/tof_capturas"),
-                    help="pasta onde as passagens são gravadas")
-    ap.add_argument("--png", action="store_true",
-                    help="também grava um PNG colorido por quadro (mais lento no Pi)")
+    ap.add_argument(
+        "--range",
+        type=int,
+        choices=[2000, 4000],
+        default=4000,
+        help="alcance da câmera em mm (2000 ou 4000)",
+    )
+    ap.add_argument(
+        "--out",
+        default=os.path.expanduser("~/tof_capturas"),
+        help="pasta onde as passagens são gravadas",
+    )
+    ap.add_argument(
+        "--png",
+        action="store_true",
+        help="também grava um PNG colorido por quadro (mais lento no Pi)",
+    )
     return ap.parse_args(argv)
 
 

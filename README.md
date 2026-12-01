@@ -250,10 +250,11 @@ Estima a unidade da profundidade (esperado 1,0 para mm), a distância focal efet
 Rodam na VM, sem câmera (a câmera e o OpenCV são substituídos por dublês):
 
 ```bash
-/usr/bin/python3 -m unittest discover -s tests -v
+/usr/bin/python3 -m unittest discover -s tests -v   # 50 testes; o de JavaScript precisa de Node.js
+ruff check . && ruff format --check .                # lint e formatação (configuração em pyproject.toml)
 ```
 
-Os 32 testes cobrem: abertura e fechamento da passagem com pré-registro, presença curta, bloqueio pela gravação manual, passagens separadas, modo PARADO e volta ao movimento, ruído que não cria movimento falso, validade do animal inteiro, compactação com verificação, orientação, validação de parâmetros e a análise de calibração.
+Os 50 testes cobrem: abertura e fechamento da passagem com pré-registro, presença curta, bloqueio pela gravação manual, passagens separadas, modo PARADO e volta ao movimento, ruído que não cria movimento falso, validade do animal inteiro, compactação com verificação, codificação de quadros, orientação, validação de parâmetros, análise de calibração, rotas HTTP (com servidor real) e o carregamento dos módulos JavaScript (com Node.js).
 
 Com a câmera, os testes de desempenho e de gravação foram feitos à mão no Pi; os resultados estão em [Desempenho medido](#desempenho-medido).
 
@@ -265,12 +266,14 @@ Antes de mudar código:
 2. **Um módulo, uma responsabilidade.** O disco fica em `gravador.py`, a decisão de passagem em `gatilho.py`, o hardware em `camera_proc.py`. `camera.py` só junta as peças.
 3. **Locks.** Um `threading.Lock` não é reentrante: nunca chame, com o lock tomado, um método que também o tome. Nos métodos de `camera.py` e `gravador.py`, o padrão é ler o estado dentro do lock e calcular fora dele.
 4. **Testes sem hardware.** `TofCamera(..., iniciar_camera=False)` cria a câmera para os testes, e `_processa_quadro` alimenta quadros pelo mesmo caminho do Pi. Toda mudança de comportamento deve vir com teste.
-5. **Formato dos dados é contrato.** Mudar o formato dos arquivos ou do manifesto exige atualizar `tools/passagens.py` e esta documentação, e subir `VERSAO_SOFTWARE`.
+5. **Página.** Cada módulo JavaScript importa o que usa (`import`/`export`), e a página carrega um único `main.js`. Depois de mudar a página, rode `node tests/js/teste_modulos.mjs`: ele pega nomes não declarados que só aparecem em tempo de execução.
+6. **Formato dos dados é contrato.** Mudar o formato dos arquivos ou do manifesto exige atualizar `tools/passagens.py` e esta documentação, e subir `VERSAO_SOFTWARE`.
 
-Para rodar os testes:
+Antes de abrir uma mudança, rode os testes e o lint:
 
 ```bash
 /usr/bin/python3 -m unittest discover -s tests -v
+ruff check . && ruff format --check .
 ```
 
 ## Desempenho medido

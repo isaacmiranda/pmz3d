@@ -16,9 +16,20 @@ from collections import deque
 
 import numpy as np
 
-from .config import (FPS_PRE, GATILHO_DEBOUNCE, GATILHO_PASSO, HISTERESE_AVALIACOES,
-                     IOU_MOVIMENTO, PARADO_APOS_S, PARADO_FPS, PASSAGEM_MAX_S,
-                     PRE_MOV_S, PRE_S, PRESENCA_FRAC, SAIDA_S)
+from .config import (
+    FPS_PRE,
+    GATILHO_DEBOUNCE,
+    GATILHO_PASSO,
+    HISTERESE_AVALIACOES,
+    IOU_MOVIMENTO,
+    PARADO_APOS_S,
+    PARADO_FPS,
+    PASSAGEM_MAX_S,
+    PRE_MOV_S,
+    PRE_S,
+    PRESENCA_FRAC,
+    SAIDA_S,
+)
 from .imagem import toca_borda
 from .quadro import partes
 
@@ -40,8 +51,8 @@ class Gatilho:
         self.ativo = False
         self.estado = OCIOSO
         self.modo = MOVIMENTO
-        self.passagem = None            # registro da passagem automática em curso
-        self.pre = deque(maxlen=int(PRE_S * FPS_PRE))       # pré-registro (só em OCIOSO)
+        self.passagem = None  # registro da passagem automática em curso
+        self.pre = deque(maxlen=int(PRE_S * FPS_PRE))  # pré-registro (só em OCIOSO)
         self.recente = deque(maxlen=int(PRE_MOV_S * FPS_PRE))  # para o retorno ao movimento
         self._contador = 0
         self._presente = False

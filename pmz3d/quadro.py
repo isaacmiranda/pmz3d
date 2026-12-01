@@ -26,8 +26,9 @@ def codifica_quadro(depth, conf, ts):
     HDR.pack_into(buf, 0, ts, h, w, 1 if tem_conf else 0)
     np.frombuffer(buf, dtype="<u2", count=n, offset=HDR.size)[:] = dep.reshape(-1)
     if tem_conf:
-        np.frombuffer(buf, dtype="<f4", count=n, offset=HDR.size + 2 * n)[:] = \
-            np.asarray(conf, dtype="<f4").reshape(-1)
+        np.frombuffer(buf, dtype="<f4", count=n, offset=HDR.size + 2 * n)[:] = np.asarray(
+            conf, dtype="<f4"
+        ).reshape(-1)
     return buf
 
 
@@ -41,6 +42,6 @@ def partes(data, h, w, tem_conf):
     """Bytes da profundidade e da confiança de uma mensagem, sem copiar."""
     n = h * w
     mv = memoryview(data)
-    dep_b = mv[HDR.size:HDR.size + 2 * n]
-    conf_b = mv[HDR.size + 2 * n:HDR.size + 6 * n] if tem_conf else None
+    dep_b = mv[HDR.size : HDR.size + 2 * n]
+    conf_b = mv[HDR.size + 2 * n : HDR.size + 6 * n] if tem_conf else None
     return dep_b, conf_b

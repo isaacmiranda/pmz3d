@@ -1,0 +1,18 @@
+# Configuração de lint e formatação do PMZ3D.
+# Verificar:  ruff check .      Formatar:  ruff format .
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = ["static", "deploy"]
+
+[tool.ruff.lint]
+# E/W: estilo do pycodestyle; F: erros do pyflakes; I: ordem dos imports
+select = ["E", "W", "F", "I"]
+# E501 (linha longa) fica de fora: há comentários e textos da interface em português
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# os testes manipulam módulos antes de importar o pacote
+"tests/*" = ["E402"]
+"tools/*" = ["E402"]
+"server.py" = ["E402"]

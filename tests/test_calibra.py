@@ -1,6 +1,6 @@
 """Testes da análise de calibração com objeto de tamanho conhecido (sem câmera).
 
-    /usr/bin/python3 -m unittest discover -s tests -v
+/usr/bin/python3 -m unittest discover -s tests -v
 """
 
 import os

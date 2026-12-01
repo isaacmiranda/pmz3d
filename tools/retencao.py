@@ -25,6 +25,7 @@ ARQ_MARCA = "transferida.txt"
 
 def passagens(raiz):
     """Gera (pasta, mtime) de cada passagem em RAIZ (pastas por data ou pastas antigas)."""
+
     def e_passagem(d):
         return any(os.path.exists(os.path.join(d, n)) for n in (ARQ_META, "sessao.json", ARQ_PROF))
 
@@ -54,7 +55,7 @@ def mb(b):
 
 
 def cmd_situacao(a):
-    total = livre = 0
+    total = 0
     n = marcadas = 0
     for p in passagens(a.raiz):
         n += 1
@@ -64,7 +65,9 @@ def cmd_situacao(a):
     uso = shutil.disk_usage(a.raiz)
     print(f"passagens: {n} ({marcadas} marcadas como transferidas)")
     print(f"ocupadas pelas passagens: {mb(total)}")
-    print(f"disco: {mb(uso.free)} livres de {mb(uso.total)} ({uso.used / uso.total * 100:.0f}% usado)")
+    print(
+        f"disco: {mb(uso.free)} livres de {mb(uso.total)} ({uso.used / uso.total * 100:.0f}% usado)"
+    )
 
 
 def cmd_marcar(a):
@@ -73,7 +76,9 @@ def cmd_marcar(a):
             print(f"não é uma pasta: {p}", file=sys.stderr)
             continue
         with open(os.path.join(p, ARQ_MARCA), "w", encoding="utf-8") as f:
-            f.write(f"transferida em {dt.datetime.now().astimezone().isoformat(timespec='seconds')}\n")
+            f.write(
+                f"transferida em {dt.datetime.now().astimezone().isoformat(timespec='seconds')}\n"
+            )
         print(f"marcada: {p}")
 
 
@@ -101,7 +106,9 @@ def cmd_apagar(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     padrao = os.path.expanduser("~/tof_capturas")
 

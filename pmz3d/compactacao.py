@@ -70,10 +70,12 @@ def registra_no_manifesto(pasta):
         return
     with open(caminho, encoding="utf-8") as f:
         meta = json.load(f)
-    meta["arquivos"] = [{"nome": n, "bytes": os.path.getsize(os.path.join(pasta, n))}
-                        for n in sorted(os.listdir(pasta)) if n != ARQ_META]
+    meta["arquivos"] = [
+        {"nome": n, "bytes": os.path.getsize(os.path.join(pasta, n))}
+        for n in sorted(os.listdir(pasta))
+        if n != ARQ_META
+    ]
     if os.path.exists(os.path.join(pasta, ARQ_PROF + ".gz")):
-        meta["sensor"]["compactacao"] = {"formato": "gzip", "nivel": 1,
-                                         "verificado_crc32": True}
+        meta["sensor"]["compactacao"] = {"formato": "gzip", "nivel": 1, "verificado_crc32": True}
     with open(caminho, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)

@@ -49,8 +49,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def _json(self, obj, codigo=200):
-        self._envia(json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                    "application/json; charset=utf-8", codigo)
+        self._envia(
+            json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+            "application/json; charset=utf-8",
+            codigo,
+        )
 
     def _erro(self, mensagem, codigo=400):
         self._json({"erro": mensagem}, codigo)
@@ -75,9 +78,9 @@ class Handler(BaseHTTPRequestHandler):
         if caminho in rotas:
             return rotas[caminho]()
         if caminho.startswith("/arquivos/"):
-            return self._arquivo(caminho[len("/arquivos/"):])
+            return self._arquivo(caminho[len("/arquivos/") :])
         if caminho.startswith("/static/"):
-            return self._estatico(caminho[len("/static/"):])
+            return self._estatico(caminho[len("/static/") :])
         self.send_error(404)
 
     def _estatico(self, rel):
@@ -140,14 +143,19 @@ class Handler(BaseHTTPRequestHandler):
                     cam.viewer_seen = time.time()
                     cam.cond.wait_for(
                         lambda: cam.preview_jpg is not None and cam.preview_seq != ultimo,
-                        timeout=1.0)
+                        timeout=1.0,
+                    )
                     jpg, seq = cam.preview_jpg, cam.preview_seq
                 if jpg is None or seq == ultimo:
                     continue
                 ultimo = seq
                 self.wfile.write(
                     b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                    + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                    + str(len(jpg)).encode()
+                    + b"\r\n\r\n"
+                    + jpg
+                    + b"\r\n"
+                )
         except (BrokenPipeError, ConnectionResetError):
             pass  # navegador fechou a aba
 
@@ -187,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             acoes = {
                 "/api/foto": lambda: self._json(
-                    {"sessao": self.cam.start(max_frames=1, origem="FOTO")}),
+                    {"sessao": self.cam.start(max_frames=1, origem="FOTO")}
+                ),
                 "/api/gravar/iniciar": lambda: self._json({"sessao": self.cam.start()}),
                 "/api/gravar/parar": lambda: self._json({"sessao": self.cam.stop()}),
                 "/api/referencia": self._referencia,

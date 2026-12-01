@@ -38,6 +38,7 @@ def _ler_meta(pasta):
 
 def passagens(raiz):
     """Gera (pasta, manifesto) para cada passagem encontrada em RAIZ."""
+
     def e_passagem(d):
         return any(os.path.exists(os.path.join(d, n)) for n in (ARQ_META, "sessao.json", ARQ_PROF))
 
@@ -81,11 +82,11 @@ def carregar(pasta):
 
 
 def _linha_indice(pasta, meta, pesos):
-    if meta.get("evento"):   # formato novo
+    if meta.get("evento"):  # formato novo
         ev, cap = meta["evento"], meta["captura"]
         id_animal, origem = ev["id_animal"], ev["origem_gatilho"]
         inicio, quadros, perdidos = ev["inicio"], cap["quadros_salvos"], cap["quadros_perdidos"]
-    else:                    # formato antigo (sessao.json)
+    else:  # formato antigo (sessao.json)
         id_animal, origem = "UNKNOWN", "DESCONHECIDA"
         inicio, quadros = meta.get("iniciada"), meta.get("quadros")
         perdidos = meta.get("quadros_perdidos")
@@ -120,8 +121,16 @@ def cmd_listar(a):
 def cmd_indice(a):
     pesos = ler_pesagens(a.pesagens) if a.pesagens else {}
     linhas = [_linha_indice(p, m, pesos) for p, m in passagens(a.raiz)]
-    campos = ["pasta", "inicio", "id_animal", "origem_gatilho", "quadros",
-              "quadros_perdidos", "peso_kg", "associacao"]
+    campos = [
+        "pasta",
+        "inicio",
+        "id_animal",
+        "origem_gatilho",
+        "quadros",
+        "quadros_perdidos",
+        "peso_kg",
+        "associacao",
+    ]
     with open(a.saida, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=campos)
         w.writeheader()
@@ -138,14 +147,14 @@ def cmd_nuvens(a):
     os.makedirs(a.saida, exist_ok=True)
     us, vs = np.meshgrid(np.arange(0, w, a.passo), np.arange(0, h, a.passo))
     for k in range(prof.shape[0]):
-        z = prof[k, ::a.passo, ::a.passo].astype(np.float32)
+        z = prof[k, :: a.passo, :: a.passo].astype(np.float32)
         ok = z > 0
         x = (us - cx) * z / fx
         y = (vs - cy) * z / fy
         xyz = np.stack([x[ok], y[ok], z[ok]], axis=1).astype(np.float32)
         extra = {}
         if conf is not None:
-            extra["confianca"] = conf[k, ::a.passo, ::a.passo][ok].astype(np.float32)
+            extra["confianca"] = conf[k, :: a.passo, :: a.passo][ok].astype(np.float32)
         np.savez_compressed(os.path.join(a.saida, f"nuvem_{k:05d}.npz"), xyz=xyz, **extra)
     print(f"{prof.shape[0]} nuvens em {a.saida} (intrínsecas aproximadas)")
 
@@ -153,6 +162,7 @@ def cmd_nuvens(a):
 def cmd_png(a):
     """Um PNG por quadro. Padrão: 16 bits em escala de cinza, com o valor em mm (sem perda)."""
     import cv2  # só este comando precisa do OpenCV
+
     meta, prof, conf = carregar(a.pasta)
     os.makedirs(a.saida, exist_ok=True)
     for k in range(prof.shape[0]):
@@ -168,7 +178,9 @@ def cmd_png(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("listar")
@@ -178,7 +190,9 @@ def main(argv=None):
     p = sub.add_parser("indice")
     p.add_argument("raiz", nargs="?", default=os.path.expanduser("~/tof_capturas"))
     p.add_argument("-o", "--saida", default="indice.csv")
-    p.add_argument("-p", "--pesagens", help="CSV de pesagens (id_animal,data,hora,peso_kg,responsavel)")
+    p.add_argument(
+        "-p", "--pesagens", help="CSV de pesagens (id_animal,data,hora,peso_kg,responsavel)"
+    )
     p.set_defaults(fn=cmd_indice)
 
     p = sub.add_parser("nuvens")
@@ -190,8 +204,11 @@ def main(argv=None):
     p = sub.add_parser("png")
     p.add_argument("pasta")
     p.add_argument("-o", "--saida", required=True)
-    p.add_argument("--cor", action="store_true",
-                   help="gera PNG colorido de 8 bits, só para inspeção (não usar no treino)")
+    p.add_argument(
+        "--cor",
+        action="store_true",
+        help="gera PNG colorido de 8 bits, só para inspeção (não usar no treino)",
+    )
     p.add_argument("--alcance", type=int, default=4000, help="alcance em mm, para o modo --cor")
     p.set_defaults(fn=cmd_png)
 

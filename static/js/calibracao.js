@@ -1,8 +1,14 @@
+import { $, msg, getJSON, atualizaStatus } from "./estado.js";
+import { vista } from "./nuvem.js";
+
 // ---------- área do objeto para a calibração ----------
 // O usuário desenha um retângulo em volta do objeto na imagem. As coordenadas são
 // frações da imagem exibida; o servidor converte para a orientação do sensor.
 let calArea = null;   // {x0, y0, x1, y1} em frações
 let calModo = false;
+
+/** true enquanto o usuário desenha a área do objeto (a medição por toque fica desligada) */
+export function emModoArea() { return calModo; }
 let calArrasto = null;
 
 function atualizaTextoArea() {
@@ -99,6 +105,23 @@ $("cal-go").onclick = async () => {
 };
 
 // comparação entre distâncias: com o mesmo objeto, a focal não deve variar
+export function mostraCalibracao(r) {
+  const linhas = [
+    "unidade: " + r.unidade_relativa + "  (1,0 = mm confirmado)",
+    "profundidade medida: " + r.profundidade_medida_mm + " mm  (régua: " + r.distancia_regua_mm + " mm)",
+    "distância focal efetiva: fx " + r.fx_com_regua + " px, fy " + r.fy_com_regua + " px",
+    "campo de visão aproximado: fx " + r.fx_fov_aproximado + " px, fy " + r.fy_fov_aproximado + " px",
+    "relação fx/fy: medida " + r.razao_fx_fy + ", esperada " + r.razao_esperada_fx_fy,
+    "pixels do objeto: " + r.pixels_objeto + " · quadros: " + r.quadros_usados,
+    "quando: " + r.quando,
+  ];
+  if (r.toca_a_borda) linhas.push("AVISO: o objeto toca a borda da imagem");
+  const ok = Math.abs(r.unidade_relativa - 1) < 0.05;
+  linhas.push(ok ? "unidade em mm confirmada" : "a unidade NÃO bate com mm: verifique antes de calibrar");
+  $("cal-res").textContent = linhas.join("\n");
+}
+
+// comparação entre distâncias: com o mesmo objeto, a focal não deve variar
 async function mostraComparacao(obj) {
   try {
     const c = await getJSON("/api/calibracao/comparacao?largura=" + obj.largura +
@@ -111,7 +134,7 @@ async function mostraComparacao(obj) {
   } catch (e) { /* sem comparação */ }
 }
 
-async function carregaCalibracao() {
+export async function carregaCalibracao() {
   try {
     const r = await getJSON("/api/calibracao");
     if (r) mostraCalibracao(r);

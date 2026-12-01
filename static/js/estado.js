@@ -1,21 +1,25 @@
-function msg(t) { $("msg").textContent = t || ""; }
+// Estado da câmera, sessões e ações de gravação. Base dos outros módulos.
 
-function pill(id, nivel, texto) {
+export const $ = (id) => document.getElementById(id);
+
+export function msg(t) { $("msg").textContent = t || ""; }
+
+export function pill(id, nivel, texto) {
   const el = $(id);
   el.className = "pill" + (nivel ? " " + nivel : "");
   el.textContent = texto;
 }
 
-function tempo(s) {
+export function tempo(s) {
   s = Math.floor(s);
   return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
 }
 
-function tamanho(b) {
+export function tamanho(b) {
   return b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " kB";
 }
 
-async function getJSON(url, opts) {
+export async function getJSON(url, opts) {
   const r = await fetch(url, opts);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.erro || ("erro " + r.status));
@@ -24,9 +28,10 @@ async function getJSON(url, opts) {
 
 // ---------- estado e canal ----------
 
-let configAtual = null;
+// configuração atual da visualização, vinda do servidor
+export const estadoCamera = { config: null };
 
-async function atualizaStatus() {
+export async function atualizaStatus() {
   try {
     const s = await getJSON("/api/status");
     if (s.fps < 0.5) pill("p-con", "warn", "sem quadros");
@@ -40,7 +45,7 @@ async function atualizaStatus() {
     $("s-fila").textContent = s.fila;
 
     // orientação e filtro vêm do servidor (valem para todos os navegadores)
-    configAtual = s.config;
+    estadoCamera.config = s.config;
     const c = s.config;
     $("ori-txt").textContent = c.rot + "°" + (c.fh ? " · espelhado ↔" : "") + (c.fv ? " · espelhado ↕" : "");
     if (document.activeElement !== $("filtro")) $("filtro").value = String(c.filtro);
@@ -80,7 +85,7 @@ async function atualizaStatus() {
   }
 }
 
-async function atualizaSessoes() {
+export async function atualizaSessoes() {
   let lista;
   try { lista = await getJSON("/api/sessoes"); } catch (e) { return; }
   const box = $("ses");
@@ -139,7 +144,7 @@ async function atualizaSessoes() {
   box.append(tabela);
 }
 
-async function acao(url, texto) {
+export async function acao(url, texto) {
   msg("");
   try {
     const j = await getJSON(url, { method: "POST" });

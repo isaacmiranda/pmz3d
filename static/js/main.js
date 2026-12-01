@@ -1,3 +1,8 @@
+import { $, atualizaStatus, atualizaSessoes } from "./estado.js";
+import { NV, agendaPintura, baixaNuvem } from "./nuvem.js";
+import { carregaCalibracao } from "./calibracao.js";
+import "./vista.js"; // efeitos de página: botões de ajuste e medição por toque
+
 // arrastar (mouse e toque) gira; roda do mouse aproxima
 const nuv = $("nuv");
 nuv.addEventListener("pointerdown", (ev) => {

@@ -43,8 +43,16 @@ def maior_regiao(mask):
     return saida
 
 
-def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=None,
-            fov_h_deg=FOV_H_DEG, fov_v_deg=FOV_V_DEG):
+def analisa(
+    D,
+    largura_mm,
+    altura_mm,
+    distancia_mm,
+    tolerancia_mm=30.0,
+    area=None,
+    fov_h_deg=FOV_H_DEG,
+    fov_v_deg=FOV_V_DEG,
+):
     """Estima unidade, focal e razão a partir de um quadro com o objeto.
 
     area: (x0, y0, x1, y1) em pixels; se dada, só o que está dentro dela conta.
@@ -57,18 +65,20 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=Non
     if area is not None:
         x0, y0, x1, y1 = area
         caixa = np.zeros_like(faixa)
-        caixa[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = True
+        caixa[max(0, y0) : min(h, y1), max(0, x0) : min(w, x1)] = True
         faixa &= caixa
     mask = maior_regiao(faixa) if faixa.any() else faixa
     if mask.sum() < 50:
         cm = (D > 0) & (np.abs(D - distancia_mm / 10) <= tolerancia_mm / 10)
         if cm.sum() >= 50:
-            raise ValueError("objeto aparece a %.1f mm: a leitura parece estar em cm, não em mm"
-                             % (distancia_mm / 10))
+            raise ValueError(
+                "objeto aparece a %.1f mm: a leitura parece estar em cm, não em mm"
+                % (distancia_mm / 10)
+            )
         raise ValueError("objeto não encontrado perto da distância informada")
 
     ys, xs = np.nonzero(mask)
-    x0, x1 = np.percentile(xs, [1, 99])   # percentis: borda com ruído não estica a caixa
+    x0, x1 = np.percentile(xs, [1, 99])  # percentis: borda com ruído não estica a caixa
     y0, y1 = np.percentile(ys, [1, 99])
     w_px = float(x1 - x0 + 1)
     h_px = float(y1 - y0 + 1)
@@ -77,17 +87,21 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=Non
     toca = _toca_borda_da_area(mask, area, h, w)
     if area is not None:
         if toca:
-            raise ValueError("a mesma distância aparece até as bordas da área: outra superfície "
-                             "está a ~%d mm, perto do objeto. Afaste o objeto da superfície, "
-                             "use uma distância diferente ou aponte a câmera para um fundo mais longe"
-                             % round(distancia_mm))
+            raise ValueError(
+                "a mesma distância aparece até as bordas da área: outra superfície "
+                "está a ~%d mm, perto do objeto. Afaste o objeto da superfície, "
+                "use uma distância diferente ou aponte a câmera para um fundo mais longe"
+                % round(distancia_mm)
+            )
     elif toca:
         raise ValueError("o objeto toca a borda da imagem: afaste a câmera ou use um objeto menor")
 
     preenchimento = mask.sum() / (w_px * h_px)
     if preenchimento < 0.8:
-        raise ValueError("a região encontrada não é um retângulo (preenchimento %d%%): "
-                         "confira se só o objeto está nessa distância" % round(preenchimento * 100))
+        raise ValueError(
+            "a região encontrada não é um retângulo (preenchimento %d%%): "
+            "confira se só o objeto está nessa distância" % round(preenchimento * 100)
+        )
 
     fx_ruler = w_px * distancia_mm / largura_mm
     fy_ruler = h_px * distancia_mm / altura_mm
@@ -95,8 +109,10 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0, area=Non
     fy_fov = (h / 2) / math.tan(math.radians(fov_v_deg / 2))
     for f_medido, f_esp in ((fx_ruler, fx_fov), (fy_ruler, fy_fov)):
         if not (0.5 * f_esp <= f_medido <= 2.0 * f_esp):
-            raise ValueError("escala incompatível com o campo de visão (f=%.0f px, esperado ~%.0f): "
-                             "confira a distância e o tamanho do objeto" % (f_medido, f_esp))
+            raise ValueError(
+                "escala incompatível com o campo de visão (f=%.0f px, esperado ~%.0f): "
+                "confira a distância e o tamanho do objeto" % (f_medido, f_esp)
+            )
 
     return {
         "resolucao": [w, h],
@@ -131,6 +147,7 @@ def _toca_borda_da_area(mask, area, h, w):
 
 # ---------- resultados guardados ----------
 
+
 def ler_ultima(caminho):
     try:
         with open(caminho, encoding="utf-8") as f:
@@ -159,9 +176,21 @@ def ler_historico(caminho):
 def acrescenta_historico(caminho, resultado, limite=50):
     """Guarda o resumo do resultado (distância e focal) para comparar depois."""
     hist = ler_historico(caminho)
-    hist.append({k: resultado[k] for k in (
-        "quando", "distancia_regua_mm", "profundidade_medida_mm", "unidade_relativa",
-        "fx_com_regua", "fy_com_regua", "pixels_objeto", "objeto_mm")})
+    hist.append(
+        {
+            k: resultado[k]
+            for k in (
+                "quando",
+                "distancia_regua_mm",
+                "profundidade_medida_mm",
+                "unidade_relativa",
+                "fx_com_regua",
+                "fy_com_regua",
+                "pixels_objeto",
+                "objeto_mm",
+            )
+        }
+    )
     try:
         with open(caminho, "w", encoding="utf-8") as f:
             json.dump(hist[-limite:], f, ensure_ascii=False, indent=2)
@@ -174,19 +203,25 @@ def comparar(historico, largura, altura, limiar_pct=10):
 
     Com o sistema certo, a focal não varia com a distância: a dispersão mostra o problema.
     """
-    mesmos = [h for h in historico
-              if abs(h["objeto_mm"]["largura"] - largura) < 0.01
-              and abs(h["objeto_mm"]["altura"] - altura) < 0.01]
+    mesmos = [
+        h
+        for h in historico
+        if abs(h["objeto_mm"]["largura"] - largura) < 0.01
+        and abs(h["objeto_mm"]["altura"] - altura) < 0.01
+    ]
     if len(mesmos) < 2:
-        return {"linhas": mesmos, "veredito": "precisa de pelo menos 2 distâncias "
-                                              "com o mesmo objeto"}
+        return {
+            "linhas": mesmos,
+            "veredito": "precisa de pelo menos 2 distâncias com o mesmo objeto",
+        }
     fx = [h["fx_com_regua"] for h in mesmos]
     media = sum(fx) / len(fx)
     disp = (max(fx) - min(fx)) / media * 100
     if disp < limiar_pct:
         veredito = "focal consistente entre distâncias (variação %.0f%%)" % disp
     else:
-        veredito = ("focal varia %.0f%% entre distâncias: confira a orientação do objeto "
-                    "e o tamanho em pixels; o campo de visão pode não ser o do documento"
-                    % disp)
+        veredito = (
+            "focal varia %.0f%% entre distâncias: confira a orientação do objeto "
+            "e o tamanho em pixels; o campo de visão pode não ser o do documento" % disp
+        )
     return {"linhas": mesmos, "dispersao_fx_pct": round(disp, 1), "veredito": veredito}
