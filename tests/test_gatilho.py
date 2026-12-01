@@ -1,7 +1,7 @@
-"""Testes da máquina de estados do gatilho e dos manifestos (sem câmera).
+"""Testes da máquina de estados do gatilho, dos modos de movimento e dos manifestos.
 
-Roda na VM: a câmera (ArducamDepthCamera) e o OpenCV são substituídos por
-dublês, então nada aqui toca hardware. Rode com:
+A câmera (ArducamDepthCamera) e o OpenCV são substituídos por dublês, então
+nada aqui toca hardware. Rode com:
 
     /usr/bin/python3 -m unittest discover -s tests -v
 """
@@ -40,18 +40,20 @@ H, W = 180, 240
 FPS = 30
 
 
-def quadro(objeto):
-    """Piso a 2000 mm; com objeto, um bloco de ~11% da cena fica a 1000 mm."""
+def quadro(objeto, x0=80, largura=80, y0=60, altura=60, ruido=0.0, rng=None):
+    """Piso a 2000 mm; com objeto, um bloco fica a 1000 mm. Ruído opcional em mm."""
     d = np.full((H, W), 2000.0, np.float32)
+    if ruido and rng is not None:
+        d += rng.normal(0, ruido, (H, W)).astype(np.float32)
     if objeto:
-        d[60:120, 80:160] = 1000.0
+        d[y0:y0 + altura, x0:x0 + largura] = 1000.0
     return d
 
 
 class Simulacao:
-    """Câmera sem hardware: mesmos caminhos de dados da thread de recepção."""
+    """Câmera sem hardware. Passa cada quadro pelo mesmo caminho da thread de recepção."""
 
-    def __init__(self, pasta):
+    def __init__(self, pasta, seed=0):
         cam = S.TofCamera.__new__(S.TofCamera)
         cam.out_dir = pasta
         cam.save_png = False
@@ -70,13 +72,19 @@ class Simulacao:
         cam.write_q = queue.Queue(maxsize=100000)
         cam.gatilho_auto = False
         cam.estado = "OCIOSO"
+        cam.modo = "MOVIMENTO"
         cam.auto_rec = None
         cam.pre = S.deque(maxlen=int(S.PRE_S * S.FPS_PRE))
+        cam.recente = S.deque(maxlen=int(S.PRE_MOV_S * S.FPS_PRE))
         cam._contador = 0
         cam._presente = False
         cam._presente_seq = 0
         cam._ult_presente = 0.0
         cam._inicio_passagem = 0.0
+        cam._mascara_ant = None
+        cam._mov_seq = 0
+        cam._est_seq = 0
+        cam._flush_pendente = False
         cam.viewer_seen = 0.0
         cam.preview_jpg = None
         cam.preview_seq = 0
@@ -84,31 +92,22 @@ class Simulacao:
         cam.running = True
         cam.writer = threading.Thread(target=cam._writer, daemon=True)
         cam.writer.start()
-        cam._quadro_vista = lambda: ((cam.hist[-1] if cam.hist else None), cam.view)
         self.cam = cam
+        self.rng = np.random.default_rng(seed)
         self.t = 1_800_000_000.0  # instante virtual inicial
         self.k = 0
 
-    def quadro(self, objeto):
+    def quadro(self, objeto, **kw):
         ts = self.t + self.k / FPS
         self.k += 1
-        d = quadro(objeto)
+        d = quadro(objeto, rng=self.rng, **kw)
         data = S.HDR.pack(ts, H, W, 0) + np.clip(d, 0, 65535).astype("<u2").tobytes()
         cam = self.cam
         cam.depth_last = d
         cam.hist.append(d)
         cam.frames_total += 1
         cam._gatilho(ts, data, H, W, 0)
-        with cam.lock:
-            rec = cam.rec
-            parar = cam.stop_flag
-        if rec is not None:  # mesmo ramo da thread de recepção
-            if parar:
-                cam._end(rec)
-            else:
-                n = H * W
-                mv = memoryview(data)
-                cam._queue_frame(rec, ts, (H, W), mv[S.HDR.size:S.HDR.size + 2 * n], None)
+        cam._gravar_quadro(ts, data, H, W, 0)
         return ts
 
     def roteiro(self, trechos):
@@ -123,51 +122,49 @@ class Simulacao:
         self.cam.writer.join(timeout=60)
 
 
+def _manifestos(pasta):
+    out = []
+    for dia in sorted(os.listdir(pasta)):
+        for p in sorted(os.listdir(os.path.join(pasta, dia))):
+            caminho = os.path.join(pasta, dia, p)
+            with open(os.path.join(caminho, S.ARQ_META), encoding="utf-8") as f:
+                out.append((caminho, json.load(f)))
+    return out
+
+
 class TestGatilho(unittest.TestCase):
     def setUp(self):
         self.pasta = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.pasta, True)
 
-    def _sim(self):
-        sim = Simulacao(self.pasta)
+    def _sim(self, seed=0):
+        sim = Simulacao(self.pasta, seed)
         sim.cam.ref = quadro(False)
         sim.cam.set_gatilho(True)
         return sim
 
-    def _passagens(self):
-        dias = [os.path.join(self.pasta, d) for d in sorted(os.listdir(self.pasta))]
-        out = []
-        for dia in dias:
-            for p in sorted(os.listdir(dia)):
-                out.append(os.path.join(dia, p))
-        return out
+    def _uma_passagem(self):
+        (item,) = _manifestos(self.pasta)
+        return item
 
     def test_abre_com_pre_registro_e_fecha_apos_saida(self):
         sim = self._sim()
         sim.roteiro([(4, False), (3, True), (5, False)])
         sim.encerra()
-        (p,) = self._passagens()
-        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
-            m = json.load(f)
+        _, m = self._uma_passagem()
         self.assertEqual(m["evento"]["origem_gatilho"], "GATILHO_PRESENCA")
-        # 4 s sem objeto + 3 s com objeto; sai após SAIDA_S sem presença.
-        # Pré-registro: até PRE_S antes do gatilho (com debounce, uns 0,2 s).
-        quadros = m["captura"]["quadros_salvos"]
-        dur = quadros / FPS
-        esperado_min = S.PRE_S + 3.0           # pré-registro + objeto
-        esperado_max = S.PRE_S + 3.0 + S.SAIDA_S + 0.5
-        self.assertGreaterEqual(dur, esperado_min - 0.4)
-        self.assertLessEqual(dur, esperado_max)
+        dur = m["captura"]["quadros_salvos"] / FPS
+        self.assertGreaterEqual(dur, S.PRE_S + 3.0 - 0.4)
+        self.assertLessEqual(dur, S.PRE_S + 3.0 + S.SAIDA_S + 0.5)
         self.assertEqual(m["captura"]["quadros_perdidos"], 0)
 
     def test_presenca_curta_nao_abre_passagem(self):
         sim = self._sim()
-        # um único quadro com objeto não passa pelo debounce
         sim.roteiro([(3, False)])
         sim.quadro(True)
         sim.roteiro([(3, False)])
         sim.encerra()
-        self.assertEqual(self._passagens(), [])
+        self.assertEqual(_manifestos(self.pasta), [])
 
     def test_gravacao_manual_bloqueia_automatica(self):
         sim = self._sim()
@@ -177,16 +174,14 @@ class TestGatilho(unittest.TestCase):
         sim.cam.stop()          # o "Parar" da página
         sim.quadro(False)       # a parada é processada no próximo quadro
         sim.encerra()
-        (p,) = self._passagens()
-        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
-            m = json.load(f)
+        _, m = self._uma_passagem()
         self.assertEqual(m["evento"]["origem_gatilho"], "MANUAL")
 
     def test_passagens_separadas_geram_duas_sessoes(self):
         sim = self._sim()
         sim.roteiro([(3, False), (3, True), (6, False), (3, True), (4, False)])
         sim.encerra()
-        self.assertEqual(len(self._passagens()), 2)
+        self.assertEqual(len(_manifestos(self.pasta)), 2)
 
     def test_desligar_encerra_sessao_automatica(self):
         sim = self._sim()
@@ -195,7 +190,7 @@ class TestGatilho(unittest.TestCase):
         sim.cam.set_gatilho(False)
         sim.roteiro([(0.2, False)])
         sim.encerra()
-        self.assertEqual(len(self._passagens()), 1)
+        self.assertEqual(len(_manifestos(self.pasta)), 1)
 
     def test_ligar_sem_piso_vazio_recusa(self):
         sim = Simulacao(self.pasta)
@@ -206,16 +201,71 @@ class TestGatilho(unittest.TestCase):
         sim = self._sim()
         sim.roteiro([(3, False), (3, True), (4, False)])
         sim.encerra()
-        (p,) = self._passagens()
-        with open(os.path.join(p, S.ARQ_META), encoding="utf-8") as f:
-            m = json.load(f)
+        p, m = self._uma_passagem()
         n = m["captura"]["quadros_salvos"]
         prof = np.fromfile(os.path.join(p, S.ARQ_PROF), dtype="<u2")
         self.assertEqual(prof.size, n * H * W)
         self.assertEqual(len(m["frames"]), n)
-        # os quadros do objeto ficam a 1000 mm; o piso a 2000 mm
-        primeiro = prof[:H * W].reshape(H, W)
-        self.assertEqual(int(primeiro[0, 0]), 2000)
+        self.assertEqual(int(prof[:H * W].reshape(H, W)[0, 0]), 2000)
+
+
+class TestMovimento(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+
+    def _sim(self, seed=0):
+        sim = Simulacao(self.pasta, seed)
+        sim.cam.ref = quadro(False)
+        sim.cam.set_gatilho(True)
+        return sim
+
+    def test_animal_parado_entra_em_modo_parado_e_reduz_taxa(self):
+        sim = self._sim()
+        sim.roteiro([(2, False)])
+        sim.roteiro([(10, True)])      # entra e fica parado
+        sim.roteiro([(3, False)])
+        sim.encerra()
+        (_, m), = _manifestos(self.pasta)
+        modos = [x["modo"] for x in m["movimento"]["modos"]]
+        self.assertIn("PARADO", modos)
+        self.assertGreater(m["captura"]["quadros_descartados_por_taxa"], 0)
+        # com 10 s parado a 1 fps, quase tudo fica de fora
+        self.assertLess(m["captura"]["quadros_salvos"], 2 * 30 + 3 * 30 + 4 * 30)
+
+    def test_volta_ao_movimento_recupera_o_inicio(self):
+        sim = self._sim()
+        sim.roteiro([(1, False)])
+        sim.roteiro([(6, True)])       # parado: modo PARADO
+        self.assertEqual(sim.cam.modo, "PARADO")
+        # volta a se mover: 2 px por quadro numa caixa de 40 px
+        inicio_mov = sim.k / FPS
+        for i in range(60):
+            sim.quadro(True, x0=20 + 2 * i, largura=40)
+        fim_mov = sim.k / FPS
+        sim.roteiro([(1, False)])
+        sim.encerra()
+        (_, m), = _manifestos(self.pasta)
+        modos = [x["modo"] for x in m["movimento"]["modos"]]
+        self.assertEqual(modos[-1], "MOVIMENTO")
+        self.assertIn("PARADO", modos)
+        tempos = [f["t"] for f in m["frames"]]
+        base = sim.t
+        dentro = [t for t in tempos if inicio_mov + 0.2 <= (t - base) <= fim_mov]
+        # no trecho em movimento quase todos os quadros foram gravados
+        self.assertGreaterEqual(len(dentro), 0.9 * (fim_mov - inicio_mov - 0.2) * FPS)
+
+    def test_ruido_nao_cria_movimento_falso(self):
+        sim = self._sim()
+        sim.roteiro([(1, False)])
+        # animal parado com ruído forte (60 mm por pixel)
+        for _ in range(int(12 * FPS)):
+            sim.quadro(True, ruido=60.0)
+        sim.encerra()
+        (_, m), = _manifestos(self.pasta)
+        modos = [x["modo"] for x in m["movimento"]["modos"]]
+        self.assertEqual(modos.count("MOVIMENTO"), 1)  # só o modo inicial
+        self.assertIn("PARADO", modos)
 
 
 class TestMapa(unittest.TestCase):

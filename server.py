@@ -6,9 +6,10 @@ Sobe um servidor HTTP na rede local. No navegador:
   - nuvem de pontos 3D;
   - orientação da visualização (girar, espelhar) e média temporal de quadros;
   - indicador de presença comparado com o piso vazio;
+  - gatilho automático: grava uma passagem quando um animal entra na cena;
   - "Foto": grava 1 quadro;
-  - "Gravar" / "Parar": grava uma sequência de quadros numa pasta por sessão;
-  - lista das sessões gravadas, com links para baixar os arquivos.
+  - "Gravar" / "Parar": grava uma sequência de quadros numa pasta por passagem;
+  - lista das passagens gravadas, com links para baixar os arquivos.
 
 Arquitetura (pensada para o Raspberry Pi 3 B):
   - um processo só para a câmera: o SDK segura o GIL do Python enquanto espera
@@ -20,8 +21,14 @@ Arquitetura (pensada para o Raspberry Pi 3 B):
   - a pré-visualização JPEG só é gerada enquanto há um navegador vendo o stream,
     e no máximo PREVIEW_FPS vezes por segundo;
   - gravações guardam sempre o quadro bruto do sensor (uint16 mm e confiança
-    float32), em um arquivo sequencial por sessão. Orientação e média afetam
+    float32), em arquivos sequenciais por passagem. Orientação e média afetam
     só a visualização.
+
+Gravação automática: a passagem usa dois modos. Enquanto o animal se move,
+grava-se em taxa cheia. Quando a máscara do animal fica estável por um tempo,
+passa-se ao modo PARADO (taxa reduzida). Ao voltar o movimento, os quadros
+descartados no modo PARADO recentes são gravados, para não perder o início.
+Os limiares são provisórios, até haver gravações reais para calibrá-los.
 
 Depende só de ArducamDepthCamera, numpy e opencv (instalados pelo
 Install_dependencies.sh do repositório ArduCAM/Arducam_tof_camera).
@@ -53,7 +60,7 @@ CONFIG_VISUAL = os.path.join(HERE, "visual.json")  # orientação e filtro escol
 ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint16 (mm)
 ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
 ARQ_META = "metadata.json"             # manifesto da passagem (formato do documento de ideia, 8.5)
-VERSAO_SOFTWARE = "pmz3d-0.3"
+VERSAO_SOFTWARE = "pmz3d-0.4"
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
 PREVIEW_FPS = 10                    # teto da pré-visualização enviada ao navegador
@@ -71,12 +78,19 @@ HIST_MAX = max(FILTROS)
 PRESENCA_DIF_MM = 300   # objeto mais perto que o piso vazio por este valor conta como presença
 PRESENCA_FRAC = 0.05    # fração mínima de pixels para dizer "objeto detectado"
 # gatilho automático por presença (máquina de estados OCIOSO -> PASSAGEM -> OCIOSO)
-GATILHO_PASSO = 3       # avalia a presença a cada N quadros (~10 Hz a 30 fps)
+GATILHO_PASSO = 3       # avalia a presença e o movimento a cada N quadros (~10 Hz a 30 fps)
 GATILHO_DEBOUNCE = 2    # avaliações seguidas com presença para abrir a passagem
 PRE_S = 1.5             # segundos gravados antes do gatilho (pré-registro em RAM)
 SAIDA_S = 2.0           # segundos sem presença para encerrar a passagem
 PASSAGEM_MAX_S = 60.0   # limite de segurança de uma passagem
-FPS_PRE = 30            # taxa usada para dimensionar o pré-registro
+FPS_PRE = 30            # taxa usada para dimensionar buffers e tempos
+# movimento dentro da passagem. PROVISÓRIOS: calibrar com gravações reais.
+MASCARA_QUADROS = 5     # mediana temporal usada para a máscara do animal (reduz o ruído)
+IOU_MOVIMENTO = 0.8     # IoU entre avaliações abaixo deste valor conta como movimento
+PARADO_APOS_S = 3.0     # máscara estável por este tempo -> modo PARADO
+PARADO_FPS = 1.0        # taxa gravada no modo PARADO
+HISTERESE_AVALIACOES = 2  # avaliações seguidas com movimento para voltar ao modo MOVIMENTO
+PRE_MOV_S = 1.0         # quadros descartados nos últimos segundos são recuperados ao voltar a mover
 
 # cabeçalho de cada quadro enviado pelo processo da câmera: instante, altura, largura, tem confiança
 HDR = struct.Struct("<dIIB")
@@ -244,13 +258,19 @@ class TofCamera:
         # gatilho: estado é mexido só pela thread de recepção; o HTTP lê e pede por flag
         self.gatilho_auto = False
         self.estado = "OCIOSO"
+        self.modo = "MOVIMENTO"          # dentro da passagem: MOVIMENTO ou PARADO
         self.auto_rec = None
         self.pre = deque(maxlen=int(PRE_S * FPS_PRE))  # últimos quadros, para o pré-registro
+        self.recente = deque(maxlen=int(PRE_MOV_S * FPS_PRE))  # quadros recentes, para o modo PARADO
         self._contador = 0
         self._presente = False
         self._presente_seq = 0
         self._ult_presente = 0.0
         self._inicio_passagem = 0.0
+        self._mascara_ant = None
+        self._mov_seq = 0
+        self._est_seq = 0
+        self._flush_pendente = False
         self.running = True
         self.writer = threading.Thread(target=self._writer, daemon=True)
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -289,11 +309,7 @@ class TofCamera:
         if n == 1:
             base = frames[-1]
         else:
-            st = np.stack(frames).astype(np.float32)
-            st[st <= 0] = np.nan  # zero = sem leitura; não entra na mediana
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # pixel sem nenhuma leitura gera aviso
-                base = np.nan_to_num(np.nanmedian(st, axis=0), nan=0.0)
+            base = _mediana(frames)
         out = orientar(base, vw)
         with self.lock:
             self._cache = (key, out)
@@ -313,12 +329,8 @@ class TofCamera:
                 break
             ts, h, w, tem_conf = HDR.unpack_from(data, 0)
             n = h * w
-            corpo = memoryview(data)
-            off = HDR.size
-            dep_b = corpo[off:off + 2 * n]
-            off += 2 * n
-            conf_b = corpo[off:off + 4 * n] if tem_conf else None
-            depth = np.frombuffer(dep_b, dtype="<u2").reshape(h, w).astype(np.float32)
+            depth = np.frombuffer(data, dtype="<u2", count=n, offset=HDR.size) \
+                .reshape(h, w).astype(np.float32)
 
             with self.lock:
                 viewing = (ts - self.viewer_seen) < VIEWER_TIMEOUT
@@ -345,36 +357,121 @@ class TofCamera:
                 last_prev = ts
 
             self._gatilho(ts, data, h, w, tem_conf)
+            self._gravar_quadro(ts, data, h, w, tem_conf)
 
+    def _camera_parou(self):
+        print("câmera parou: o processo da câmera não responde mais", flush=True)
+        with self.lock:
+            self.fps = 0.0
+
+    # ---------- gravação: decide quais quadros entram na passagem ----------
+
+    def _gravar_quadro(self, ts, data, h, w, tem_conf):
+        with self.lock:
+            rec = self.rec
+            parar = self.stop_flag
+        if rec is None:
+            return
+        if parar:
+            self._end(rec)
+            return
+        if rec["auto"]:
+            self.recente.append((ts, data, h, w, tem_conf))
+            if self.modo == "PARADO":
+                if ts - rec["ult_ts"] < 1.0 / PARADO_FPS:
+                    rec["descartados_taxa"] += 1
+                    return
+            elif self._flush_pendente:
+                self._descarrega_recente(rec, ts)
+        dep_b, conf_b = _partes(data, h, w, tem_conf)
+        self._queue_frame(rec, ts, (h, w), dep_b, conf_b)
+
+    def _descarrega_recente(self, rec, ts_atual):
+        """Ao voltar o movimento, grava os quadros descartados no modo PARADO recentes."""
+        for t, data, h, w, tc in list(self.recente):
+            if rec["ult_ts"] < t < ts_atual:
+                dep_b, conf_b = _partes(data, h, w, tc)
+                self._queue_frame(rec, t, (h, w), dep_b, conf_b)
+        self.recente.clear()
+        self._flush_pendente = False
+
+    def _queue_frame(self, rec, ts, forma, dep_b, conf_b):
+        with self.lock:
+            i = rec["count"]
+        try:
+            self.write_q.put_nowait(("frame", rec, i, ts, forma, dep_b, conf_b))
+        except queue.Full:
             with self.lock:
-                rec = self.rec
-                stop = self.stop_flag
-            if rec is not None:
-                if stop:
-                    self._end(rec)
-                else:
-                    self._queue_frame(rec, ts, (h, w), dep_b, conf_b)
+                rec["perdidos"] += 1
+            return
+        with self.lock:
+            rec["count"] = i + 1
+            rec["ult_ts"] = ts
+            done = bool(rec["max"]) and rec["count"] >= rec["max"]
+        if done:
+            self._end(rec)
 
-    # ---------- gatilho automático por presença ----------
+    def _end(self, rec):
+        """Encerra a gravação; a thread de gravação fecha os arquivos depois. Idempotente."""
+        with self.lock:
+            if rec["fechado"]:
+                return
+            rec["fechado"] = True
+            if self.rec is rec:
+                self.rec = None
+                self.stop_flag = False
+        self.write_q.put(("fim", rec))
+
+    # ---------- gatilho automático por presença e movimento ----------
+
+    def _mascara_estavel(self):
+        """Máscara do animal (mediana de poucos quadros, orientada) e a região válida."""
+        with self.lock:
+            ref = self.ref
+            if not self.hist or ref is None:
+                return None, None
+            frames = list(self.hist)[-MASCARA_QUADROS:]
+            vw = dict(self.view)
+        d = orientar(_mediana(frames), vw)
+        if d.shape != ref.shape:
+            return None, None
+        valid = (d > 0) & (ref > 0)
+        return valid & (d < ref - PRESENCA_DIF_MM), valid
+
+    def _movimento(self, mask):
+        """True se a máscara mudou o bastante desde a avaliação anterior (IoU baixo)."""
+        prev = self._mascara_ant
+        self._mascara_ant = mask
+        if prev is None or prev.shape != mask.shape:
+            return False
+        uniao = np.count_nonzero(mask | prev)
+        if uniao == 0:
+            return False
+        return np.count_nonzero(mask & prev) / uniao < IOU_MOVIMENTO
 
     def _gatilho(self, ts, data, h, w, tem_conf):
-        """OCIOSO -> PASSAGEM quando há presença estável; PASSAGEM -> OCIOSO sem presença."""
+        """OCIOSO -> PASSAGEM com presença estável; dentro da passagem, MOVIMENTO <-> PARADO."""
         with self.lock:
             auto_on = self.gatilho_auto
         if not auto_on:
             if self.auto_rec is not None:
                 self._fecha_auto()
             self.estado = "OCIOSO"
+            self.modo = "MOVIMENTO"
             self._presente = False
             self._presente_seq = 0
             self.pre.append((ts, data, h, w, tem_conf))
             return
 
         self._contador += 1
-        if self._contador % GATILHO_PASSO == 0:  # presença só é avaliada com o gatilho ligado
-            vista, _ = self._quadro_vista()
-            p = self._presenca(vista)
-            self._presente = bool(p and p["ativo"])
+        avalia = self._contador % GATILHO_PASSO == 0  # presença e movimento a ~10 Hz
+        mask = None
+        if avalia:
+            mask, valid = self._mascara_estavel()
+            if mask is None or not np.count_nonzero(valid):
+                self._presente = False
+            else:
+                self._presente = np.count_nonzero(mask) / np.count_nonzero(valid) >= PRESENCA_FRAC
             self._presente_seq = self._presente_seq + 1 if self._presente else 0
 
         if self.estado == "OCIOSO":
@@ -382,14 +479,50 @@ class TofCamera:
                 self.estado = "PASSAGEM"
                 self._ult_presente = ts
                 self._inicio_passagem = ts
+                self._reinicia_movimento()
             else:
                 self.pre.append((ts, data, h, w, tem_conf))
-        else:
-            if self._presente:
-                self._ult_presente = ts
-            if ts - self._ult_presente > SAIDA_S or ts - self._inicio_passagem > PASSAGEM_MAX_S:
-                self._fecha_auto()
-                self.estado = "OCIOSO"
+            return
+
+        # PASSAGEM
+        if self._presente:
+            self._ult_presente = ts
+        if ts - self._ult_presente > SAIDA_S or ts - self._inicio_passagem > PASSAGEM_MAX_S:
+            self._fecha_auto()
+            self.estado = "OCIOSO"
+            self.modo = "MOVIMENTO"
+            return
+        if avalia and self._presente and mask is not None:
+            if self._movimento(mask):
+                self._mov_seq += 1
+                self._est_seq = 0
+            else:
+                self._est_seq += 1
+                self._mov_seq = 0
+            periodo = GATILHO_PASSO / FPS_PRE
+            if self.modo == "MOVIMENTO" and self._est_seq * periodo >= PARADO_APOS_S:
+                self._muda_modo("PARADO", ts)
+            elif self.modo == "PARADO" and self._mov_seq >= HISTERESE_AVALIACOES:
+                self._muda_modo("MOVIMENTO", ts)
+
+    def _reinicia_movimento(self):
+        self.modo = "MOVIMENTO"
+        self._est_seq = 0
+        self._mov_seq = 0
+        self._mascara_ant = None
+        self._flush_pendente = False
+        self.recente.clear()
+
+    def _muda_modo(self, modo, ts):
+        self.modo = modo
+        self._est_seq = 0
+        self._mov_seq = 0
+        with self.lock:
+            rec = self.auto_rec
+        if rec is not None:
+            rec["modos"].append({"modo": modo, "desde": ts})
+        if modo == "MOVIMENTO":
+            self._flush_pendente = True
 
     def _abre_auto(self, ts):
         """Abre uma sessão automática e descarrega o pré-registro. Falso se não for possível."""
@@ -406,10 +539,7 @@ class TofCamera:
             rec = self.rec
         for t, data, h, w, tc in list(self.pre):
             if ts - t <= PRE_S:
-                n = h * w
-                mv = memoryview(data)
-                dep_b = mv[HDR.size:HDR.size + 2 * n]
-                conf_b = mv[HDR.size + 2 * n:HDR.size + 6 * n] if tc else None
+                dep_b, conf_b = _partes(data, h, w, tc)
                 self._queue_frame(rec, t, (h, w), dep_b, conf_b)
         self.pre.clear()
         return True
@@ -427,37 +557,6 @@ class TofCamera:
         with self.lock:
             self.gatilho_auto = bool(ativo)
 
-    def _camera_parou(self):
-        print("câmera parou: o processo da câmera não responde mais", flush=True)
-        with self.lock:
-            self.fps = 0.0
-
-    def _queue_frame(self, rec, ts, forma, dep_b, conf_b):
-        with self.lock:
-            i = rec["count"]
-        try:
-            self.write_q.put_nowait(("frame", rec, i, ts, forma, dep_b, conf_b))
-        except queue.Full:
-            with self.lock:
-                rec["perdidos"] += 1
-            return
-        with self.lock:
-            rec["count"] = i + 1
-            done = bool(rec["max"]) and rec["count"] >= rec["max"]
-        if done:
-            self._end(rec)
-
-    def _end(self, rec):
-        """Encerra a gravação; a thread de gravação fecha os arquivos depois. Idempotente."""
-        with self.lock:
-            if rec["fechado"]:
-                return
-            rec["fechado"] = True
-            if self.rec is rec:
-                self.rec = None
-                self.stop_flag = False
-        self.write_q.put(("fim", rec))
-
     # ---------- gravação em disco (thread separada) ----------
 
     def _writer(self):
@@ -474,7 +573,7 @@ class TofCamera:
                 if rec["erro"]:
                     continue
             try:
-                # um arquivo sequencial por sessão: no SD card, criar um arquivo por
+                # um arquivo sequencial por passagem: no SD card, criar um arquivo por
                 # quadro é lento. Os bytes já vêm prontos do processo da câmera.
                 if rec["fdep"] is None:
                     rec["forma"] = [h, w]
@@ -550,8 +649,18 @@ class TofCamera:
                 "quadros_salvos": len(frames),
                 "quadros_max": rec["max"],
                 "quadros_perdidos": perdidos,
+                "quadros_descartados_por_taxa": rec["descartados_taxa"],
                 "fps_efetivo": round(len(frames) / dur, 2) if frames and dur > 0 else None,
                 "erro": erro,
+            },
+            "movimento": {
+                "provisorio": True,            # limiares ainda não calibrados com animais reais
+                "parametros": {"iou_movimento": IOU_MOVIMENTO,
+                               "parado_apos_s": PARADO_APOS_S,
+                               "parado_fps": PARADO_FPS,
+                               "histerese_avaliacoes": HISTERESE_AVALIACOES,
+                               "mascara_quadros": MASCARA_QUADROS},
+                "modos": rec["modos"],
             },
             "sensor": {
                 "tipo": "ToF Arducam",
@@ -621,6 +730,7 @@ class TofCamera:
             if self.rec is not None:
                 raise RuntimeError("já existe uma gravação em andamento")
             agora = time.time()
+            auto = origem == "GATILHO_PRESENCA"
             dia = time.strftime("%Y-%m-%d", time.localtime(agora))
             base = "ID_UNKNOWN_" + time.strftime("%Y%m%d_%H%M%S", time.localtime(agora)) + \
                 f"_{int(agora * 1000) % 1000:03d}"
@@ -636,10 +746,14 @@ class TofCamera:
                 "name": f"{dia}/{os.path.basename(d)}",
                 "dir": d,
                 "origem": origem,
+                "auto": auto,
                 "max": max_frames,
                 "count": 0,      # quadros colocados na fila
                 "salvos": 0,     # quadros já escritos no disco
                 "perdidos": 0,   # descartados por fila cheia
+                "descartados_taxa": 0,  # descartados por taxa reduzida (modo PARADO)
+                "ult_ts": 0.0,   # instante do último quadro colocado na fila
+                "modos": [{"modo": "MOVIMENTO" if auto else "CONTINUA", "desde": agora}],
                 "frames": [],    # só a thread de gravação mexe aqui
                 "started": agora,
                 "inicio_iso": _iso(agora),
@@ -719,6 +833,7 @@ class TofCamera:
                 "gatilho": {
                     "automatico": self.gatilho_auto,
                     "estado": self.estado,
+                    "modo": self.modo,
                     "sessao_auto": None if self.auto_rec is None else self.auto_rec["name"],
                 },
             }
@@ -772,6 +887,24 @@ class TofCamera:
             self._end(rec)
         self.write_q.put(("sair",))
         self.writer.join(timeout=60)
+
+
+def _mediana(frames):
+    """Mediana temporal ignorando zeros (sem leitura)."""
+    st = np.stack(frames).astype(np.float32)
+    st[st <= 0] = np.nan
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # pixel sem nenhuma leitura gera aviso
+        return np.nan_to_num(np.nanmedian(st, axis=0), nan=0.0)
+
+
+def _partes(data, h, w, tem_conf):
+    """Bytes de profundidade e de confiança de uma mensagem do processo da câmera."""
+    n = h * w
+    mv = memoryview(data)
+    dep_b = mv[HDR.size:HDR.size + 2 * n]
+    conf_b = mv[HDR.size + 2 * n:HDR.size + 6 * n] if tem_conf else None
+    return dep_b, conf_b
 
 
 # ---------- HTTP ----------
@@ -937,7 +1070,7 @@ def main():
     ap.add_argument("--range", type=int, choices=[2000, 4000], default=4000,
                     help="alcance da câmera em mm (2000 ou 4000)")
     ap.add_argument("--out", default=os.path.expanduser("~/tof_capturas"),
-                    help="pasta onde as sessões são gravadas")
+                    help="pasta onde as passagens são gravadas")
     ap.add_argument("--png", action="store_true",
                     help="também grava um PNG colorido por quadro (mais lento no Pi)")
     args = ap.parse_args()
