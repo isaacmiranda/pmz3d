@@ -280,6 +280,7 @@ dependem de sensores que não foram integrados:
 - `tools/pesagem.py`: índice, relatório e conferência da pesagem manual (`docs/operador.md`).
 - `deploy/atualizar.sh`: publica a versão no Pi, sem parar gravação em curso.
 
+Bancada: `tools/sondagem.py` (testa cada sensor sozinho) e `docs/bancada.md` (roteiro).
 Documentação: `docs/operador.md` (manual), `docs/ata_decisoes.md`, `docs/hardware.md`,
 `docs/dimensionamento_ssd.md`.
 
