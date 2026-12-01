@@ -41,7 +41,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py` (separa lentes, defasagem), `pmz3d/estereo_arquivo.py` (formato B: registros JPEG com índice, recuperável após queda de energia), `pmz3d/estereo_gravacao.py` (grava durante a passagem): ✅. Ferramenta `tools/estereo.py` extrai PNG/JPEG por lente: ✅. **Não ligado à câmera**: falta a fonte real (⬜) e confirmar que o OpenCV entrega o JPEG bruto com `CAP_PROP_CONVERT_RGB=0` (🔧). |
 | G-7 | Sincronia entre sensores (≤ 20 ms, A-7) | 🟡 | P1 | Conferência dentro do estéreo: ✅. Entre sensores diferentes: 🔧. |
 | G-8 | Eventos simulados | ✅ | P1 | `pmz3d/simulador.py`, cinco cenários. |
-| G-12 | Fonte estéreo real (V4L2, JPEG bruto) | ⬜ | P1 | Depende de confirmar `CAP_PROP_CONVERT_RGB=0` com a câmera. Se não funcionar, ler o dispositivo direto ou recodificar a 95. |
+| G-12 | Fonte estéreo real (V4L2, JPEG bruto) | 🟡 | P1 | Ligada ao servidor atrás de `ESTEREO_HABILITADO = False` (`server.inicia_estereo`), com `abre_captura_v4l2` e validação SOI/EOI (quadros recusados ficam em `rejeitados`). Testada com dublês. Falta: confirmar `CAP_PROP_CONVERT_RGB=0` com a câmera e o `ESTEREO_DISPOSITIVO` no Pi. Se não funcionar, ler o dispositivo direto ou recodificar a 95. |
 | G-9 | Gatilho sem RFID e saída por tempo | ✅ | P0 | `SAIDA_CICLO_S` = 5 s, decidido. Testado com animal sem brinco. |
 | G-10 | Arduino | ✅ | P2 | Decidido: não usado no M1. |
 | G-11 | Alerta de sensor sem dados (O-5) | ✅ | P1 | `pmz3d/saude.py`, aparece no painel. Teste RFID: resposta sem tag conta como "vivo". |

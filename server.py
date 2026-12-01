@@ -109,11 +109,45 @@ def inicia_sensores(cam):
     return servico
 
 
+def inicia_estereo(cam):
+    """Grava o par estéreo durante as passagens, se ESTEREO_HABILITADO estiver ligado.
+
+    Devolve (gravacao, parar, thread) para o encerramento, ou None quando desligado ou sem câmera.
+    """
+    import threading
+    import time
+
+    from pmz3d import config as cfg
+    from pmz3d.estereo_gravacao import FonteJpegBruto, GravacaoEstereo, abre_captura_v4l2, laco
+
+    if not cfg.ESTEREO_HABILITADO:
+        return None
+    try:
+        captura = abre_captura_v4l2(cfg.ESTEREO_DISPOSITIVO)
+    except OSError as erro:
+        print(f"estéreo: {erro}; gravação estéreo desligada", flush=True)
+        return None
+    fonte = FonteJpegBruto(captura, time.time)
+    gravacao = GravacaoEstereo(fonte, cam.gravador)
+    parar = threading.Event()
+    thread = threading.Thread(
+        target=lambda: print(
+            f"estéreo: {laco(gravacao, parar, cfg.ESTEREO_PERIODO_S)} erro(s) no laço",
+            flush=True,
+        ),
+        daemon=True,
+    )
+    thread.start()
+    print(f"estéreo: gravando de {cfg.ESTEREO_DISPOSITIVO}", flush=True)
+    return gravacao, parar, thread
+
+
 def principal(argv=None):
     args = monta_argumentos(argv)
     cam = TofCamera(args.range, resolve_destino(args.out), save_png=args.png)
     inicia_bateria(cam)
     inicia_sensores(cam)
+    estereo = inicia_estereo(cam)
     Handler.cam = cam
     with open(os.path.join(RAIZ, "index.html"), "rb") as f:
         Handler.pagina = f.read()
@@ -126,6 +160,11 @@ def principal(argv=None):
         pass  # Ctrl+C ou SIGTERM: fecha tudo abaixo
     finally:
         servidor.server_close()
+        if estereo is not None:
+            gravacao, parar, thread = estereo
+            parar.set()
+            thread.join(timeout=5)  # a thread termina o passo atual antes de fechar o arquivo
+            gravacao.fecha()
         cam.close()
 
 

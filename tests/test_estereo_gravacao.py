@@ -141,3 +141,71 @@ class ManifestoEstereoTest(unittest.TestCase):
             gr.fecha()
         finally:
             shutil.rmtree(pasta, ignore_errors=True)
+
+
+class FonteRecusaTest(unittest.TestCase):
+    class CapFalsa:
+        def __init__(self, quadros):
+            self.quadros = list(quadros)
+
+        def read(self):
+            if not self.quadros:
+                return False, None
+            return True, self.quadros.pop(0)
+
+    def test_recusa_quadro_que_nao_e_jpeg(self):
+        import numpy as np
+
+        cru = np.frombuffer(b"\x00\x01\x02\x03", np.uint8)
+        f = FonteJpegBruto(self.CapFalsa([cru]), lambda: 1.0)
+        self.assertIsNone(f())
+        self.assertEqual(f.rejeitados, 1)
+
+    def test_recusa_jpeg_truncado(self):
+        import numpy as np
+
+        f = FonteJpegBruto(self.CapFalsa([np.frombuffer(b"\xff\xd8abc", np.uint8)]), lambda: 1.0)
+        self.assertIsNone(f())
+        self.assertEqual(f.rejeitados, 1)
+
+
+class LacoTest(unittest.TestCase):
+    def test_laco_para_no_evento_e_conta_erros(self):
+        import threading
+
+        from pmz3d.estereo_gravacao import laco
+
+        class Grav:
+            def __init__(self):
+                self.n = 0
+
+            def passo(self):
+                self.n += 1
+                if self.n == 2:
+                    raise RuntimeError("quadro ruim")
+                if self.n == 4:
+                    parar.set()
+
+        parar = threading.Event()
+        g = Grav()
+        erros = laco(g, parar, 0.001)
+        self.assertEqual(erros, 1)
+        self.assertEqual(g.n, 4)
+
+
+class InicioEstereoTest(unittest.TestCase):
+    def test_desligado_nao_abre_a_camera(self):
+        import server
+        from pmz3d import config as cfg
+
+        antigo = cfg.ESTEREO_HABILITADO
+        cfg.ESTEREO_HABILITADO = False
+        try:
+            self.assertIsNone(server.inicia_estereo(object()))
+        finally:
+            cfg.ESTEREO_HABILITADO = antigo
+
+    def test_padrao_e_desligado(self):
+        from pmz3d import config as cfg
+
+        self.assertFalse(cfg.ESTEREO_HABILITADO)

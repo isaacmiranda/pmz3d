@@ -47,19 +47,55 @@ class GravacaoEstereo:
         self._fecha_atual()
 
 
+SOI = b"\xff\xd8"  # início de imagem JPEG
+EOI = b"\xff\xd9"  # fim de imagem JPEG
+
+
 class FonteJpegBruto:
     """Lê o JPEG bruto da GXIVISION (CAP_PROP_CONVERT_RGB=0). NÃO VERIFICADO com a câmera.
 
-    Se o backend V4L2 não entregar o JPEG bruto com essa flag, esta classe precisa ser trocada
-    por leitura direta do dispositivo (V4L2), ou a gravação passa a recodificar a 95.
+    Só entrega quadros que começam com SOI e terminam com EOI. Se o backend recodificar ou
+    devolver pixels crus, os quadros são recusados e contados em `rejeitados`: isso indica
+    que a leitura precisa mudar (leitura direta do V4L2, ou recodificar a 95).
     """
 
     def __init__(self, captura, relogio):
         self.captura = captura
         self.relogio = relogio
+        self.rejeitados = 0
 
     def __call__(self):
         ok, dados = self.captura.read()
         if not ok or dados is None:
             return None
-        return self.relogio(), bytes(dados)
+        bruto = dados.tobytes() if hasattr(dados, "tobytes") else bytes(dados)
+        if not (bruto.startswith(SOI) and bruto.endswith(EOI)):
+            self.rejeitados += 1
+            return None
+        return self.relogio(), bruto
+
+
+def abre_captura_v4l2(dispositivo):
+    """Abre a GXIVISION pelo V4L2 pedindo o JPEG sem recodificar. Só no Raspberry, com a câmera."""
+    import cv2
+
+    captura = cv2.VideoCapture(dispositivo, cv2.CAP_V4L2)
+    captura.set(cv2.CAP_PROP_CONVERT_RGB, 0)
+    if not captura.isOpened():
+        raise OSError(f"não abriu a câmera estéreo em {dispositivo}")
+    return captura
+
+
+def laco(gravacao, parar, periodo_s):
+    """Chama `gravacao.passo()` até o evento `parar`. Erros de um quadro não derrubam o laço.
+
+    Devolve quantos erros ocorreram (para o log).
+    """
+    erros = 0
+    while not parar.is_set():
+        try:
+            gravacao.passo()
+        except Exception:  # noqa: BLE001 - o laço não pode morrer por um quadro ruim
+            erros += 1
+        parar.wait(periodo_s)
+    return erros
