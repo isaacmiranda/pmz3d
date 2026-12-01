@@ -50,10 +50,25 @@ class TestCalibra(unittest.TestCase):
             r = C.analisa(D, 159.99, 74.36, Z)
             self.assertAlmostEqual(r["razao_fx_fy"], fx / fy, delta=0.03)
 
-    def test_objeto_que_toca_a_borda_avisa(self):
+    def test_objeto_que_toca_a_borda_e_recusado(self):
         D = cena(159.0, 400.0, 74.36, 190.0, 255.0)  # maior que o campo de visão
-        r = C.analisa(D, 400.0, 74.36, 159.0)
-        self.assertTrue(r["toca_a_borda"])
+        with self.assertRaisesRegex(ValueError, "borda"):
+            C.analisa(D, 400.0, 74.36, 159.0)
+
+    def test_regiao_nao_retangular_e_recusada(self):
+        # um objeto em forma de L, com parte da área vazia
+        E = np.full((180, 240), 2000.0)
+        E[60:120, 80:120] = 159.0
+        E[60:120, 120:160] = 2000.0
+        E[100:120, 120:160] = 159.0
+        with self.assertRaisesRegex(ValueError, "retângulo"):
+            C.analisa(E, 159.99, 74.36, 159.0)
+
+    def test_escala_incompativel_e_recusada(self):
+        D = cena(159.0, 159.99, 74.36, 190.0, 255.0)
+        # mesmo objeto, mas a distância informada está muito errada (10x)
+        with self.assertRaisesRegex(ValueError, "incompatível|não encontrado|cm"):
+            C.analisa(D, 159.99, 74.36, 1590.0)
 
     def test_objeto_ausente_levanta_erro(self):
         D = np.full((180, 240), 2000.0)

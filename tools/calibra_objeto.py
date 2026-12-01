@@ -53,6 +53,13 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0):
     w_px = float(x1 - x0 + 1)
     h_px = float(y1 - y0 + 1)
     toca = bool(mask[0].any() or mask[-1].any() or mask[:, 0].any() or mask[:, -1].any())
+    # recusa o que não é um objeto plano e inteiro na cena
+    if toca:
+        raise ValueError("o objeto toca a borda da imagem: afaste a câmera ou use um objeto menor")
+    preenchimento = mask.sum() / (w_px * h_px)
+    if preenchimento < 0.8:
+        raise ValueError("a região encontrada não é um retângulo (preenchimento %d%%): "
+                         "confira se só o objeto está nessa distância" % round(preenchimento * 100))
     z_med = float(np.median(D[mask]))
 
     # pinhole: tamanho_px = tamanho_mm * f / Z
@@ -63,6 +70,11 @@ def analisa(D, largura_mm, altura_mm, distancia_mm, tolerancia_mm=30.0):
 
     fx_fov = (w / 2) / math.tan(math.radians(FOV_H_DEG / 2))
     fy_fov = (h / 2) / math.tan(math.radians(FOV_V_DEG / 2))
+    # a escala tem de ser compatível com o campo de visão; senão a distância ou o objeto estão errados
+    for f_medido, f_esp in ((fx_ruler, fx_fov), (fy_ruler, fy_fov)):
+        if not (0.5 * f_esp <= f_medido <= 2.0 * f_esp):
+            raise ValueError("escala incompatível com o campo de visão (f=%.0f px, esperado ~%.0f): "
+                             "confira a distância e o tamanho do objeto" % (f_medido, f_esp))
 
     return {
         "resolucao": [w, h],

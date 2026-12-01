@@ -97,6 +97,9 @@
 
   .presenca { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--borda); }
   .presenca p { margin: 6px 0; font-size: .9rem; color: var(--sub); }
+  .cal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; font-size: .85rem; color: var(--sub); }
+  .cal-form input { width: 100%; padding: 6px 8px; font-size: .95rem; background: var(--bg); color: var(--txt); border: 1px solid var(--borda); border-radius: 6px; }
+  .cal-res { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .8rem; color: var(--txt); background: var(--bg); border-radius: 6px; padding: 10px; margin: 10px 0 0; overflow-wrap: anywhere; }
   .presenca #pres { font-weight: 600; color: var(--txt); }
   .presenca #pres.ativo { color: var(--ambar); }
 
@@ -196,6 +199,18 @@
       <p style="margin-top:14px"><label><input type="checkbox" id="gat"> gravação automática quando houver presença</label></p>
       <p class="dica" id="gat-txt">gatilho desligado</p>
       <p class="dica">Com o gatilho ligado, cada passagem vira uma sessão: começa 1,5 s antes da presença e termina 2 s depois que ela sai.</p>
+    </div>
+
+    <div class="presenca">
+      <h2>Calibração</h2>
+      <p>Deite um objeto plano de tamanho conhecido (ex.: celular) a uma distância medida com régua, com a face voltada para a câmera. Informe o tamanho e a distância, em mm.</p>
+      <div class="cal-form">
+        <label>largura (mm) <input id="cal-l" type="number" step="0.01" value="159.99"></label>
+        <label>altura (mm) <input id="cal-a" type="number" step="0.01" value="74.36"></label>
+        <label>distância (mm) <input id="cal-d" type="number" step="1" value="159"></label>
+      </div>
+      <button class="sec" id="cal-go" type="button">calibrar</button>
+      <pre id="cal-res" class="cal-res">sem calibração ainda</pre>
     </div>
 
     <h2 style="margin-top:18px">Estado</h2>
@@ -410,6 +425,41 @@ $("gat").onchange = async (ev) => {
   atualizaStatus();
 };
 
+function mostraCalibracao(r) {
+  const linhas = [
+    "unidade: " + r.unidade_relativa + "  (1,0 = mm confirmado)",
+    "profundidade medida: " + r.profundidade_medida_mm + " mm  (régua: " + r.distancia_regua_mm + " mm)",
+    "distância focal efetiva: fx " + r.fx_com_regua + " px, fy " + r.fy_com_regua + " px",
+    "campo de visão aproximado: fx " + r.fx_fov_aproximado + " px, fy " + r.fy_fov_aproximado + " px",
+    "relação fx/fy: medida " + r.razao_fx_fy + ", esperada " + r.razao_esperada_fx_fy,
+    "pixels do objeto: " + r.pixels_objeto + " · quadros: " + r.quadros_usados,
+    "quando: " + r.quando,
+  ];
+  if (r.toca_a_borda) linhas.push("AVISO: o objeto toca a borda da imagem");
+  const ok = Math.abs(r.unidade_relativa - 1) < 0.05;
+  linhas.push(ok ? "unidade em mm confirmada" : "a unidade NÃO bate com mm: verifique antes de calibrar");
+  $("cal-res").textContent = linhas.join("\n");
+}
+
+$("cal-go").onclick = async () => {
+  const q = new URLSearchParams({
+    largura: $("cal-l").value, altura: $("cal-a").value, distancia: $("cal-d").value,
+  });
+  $("cal-res").textContent = "calibrando… mantenha o objeto parado";
+  try {
+    mostraCalibracao(await getJSON("/api/calibracao?" + q, { method: "POST" }));
+  } catch (e) {
+    $("cal-res").textContent = "Erro: " + e.message;
+  }
+};
+
+async function carregaCalibracao() {
+  try {
+    const r = await getJSON("/api/calibracao");
+    if (r) mostraCalibracao(r);
+  } catch (e) { /* sem calibração anterior */ }
+}
+
 $("ref").onclick = async () => {
   msg("");
   try {
@@ -611,6 +661,7 @@ window.addEventListener("resize", agendaPintura);
 
 atualizaStatus();
 atualizaSessoes();
+carregaCalibracao();
 setInterval(atualizaStatus, 1000);
 setInterval(atualizaSessoes, 4000);
 setInterval(() => { if (NV.ativa) baixaNuvem(); }, 500);

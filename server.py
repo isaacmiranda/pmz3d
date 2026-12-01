@@ -55,11 +55,14 @@ import cv2
 import numpy as np
 import ArducamDepthCamera as ac
 
+from tools.calibra_objeto import analisa as analisa_calibracao
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_VISUAL = os.path.join(HERE, "visual.json")  # orientação e filtro escolhidos na página
 ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint16 (mm)
 ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
 ARQ_META = "metadata.json"             # manifesto da passagem (formato do documento de ideia, 8.5)
+CALIBRACAO = os.path.join(HERE, "calibracao.json")  # último resultado de calibração
 VERSAO_SOFTWARE = "pmz3d-0.4"
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
@@ -710,6 +713,34 @@ class TofCamera:
         with self.lock:
             self.ref = d.copy()
 
+    def calibrar(self, largura, altura, distancia):
+        """Calibração com objeto de tamanho conhecido, sobre os quadros brutos recentes."""
+        with self.lock:
+            frames = list(self.hist)
+        if not frames:
+            raise RuntimeError("ainda sem quadro")
+        D = _mediana(frames)  # bruto, sem orientação: o objeto é medido na orientação do sensor
+        try:
+            r = analisa_calibracao(D, largura, altura, distancia)
+        except ValueError as e:
+            raise RuntimeError(str(e))
+        r["quadros_usados"] = len(frames)
+        r["quando"] = _iso(time.time())
+        r["objeto_mm"] = {"largura": largura, "altura": altura}
+        try:
+            with open(CALIBRACAO, "w", encoding="utf-8") as f:
+                json.dump(r, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            print("erro ao salvar calibracao.json:", e, flush=True)
+        return r
+
+    def ultima_calibracao(self):
+        try:
+            with open(CALIBRACAO, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
     def _presenca(self, d):
         with self.lock:
             ref = self.ref
@@ -968,6 +999,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(body)
         if path == "/api/legenda.png":
             return self._send(self.cam.legend_png, "image/png")
+        if path == "/api/calibracao":
+            return self._json(self.cam.ultima_calibracao())
         if path.startswith("/arquivos/"):
             return self._files(path[len("/arquivos/"):])
         self.send_error(404)
@@ -986,6 +1019,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/referencia":
                 self.cam.referencia()
                 return self._json({"ok": True})
+            if path == "/api/calibracao":
+                try:
+                    larg = float(q["largura"][0])
+                    alt = float(q["altura"][0])
+                    dist = float(q["distancia"][0])
+                except (KeyError, ValueError):
+                    return self._json({"erro": "informe largura, altura e distância em mm"}, 400)
+                if not (0 < larg < 2000 and 0 < alt < 2000 and 50 <= dist <= 5000):
+                    return self._json({"erro": "valores fora do intervalo"}, 400)
+                return self._json(self.cam.calibrar(larg, alt, dist))
             if path == "/api/gatilho":
                 ativo = q.get("ativo", ["0"])[0] in ("1", "true", "on")
                 self.cam.set_gatilho(ativo)
