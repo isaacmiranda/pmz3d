@@ -539,11 +539,26 @@ $("cal-go").onclick = async () => {
   }
   $("cal-res").textContent = "calibrando… mantenha o objeto parado";
   try {
-    mostraCalibracao(await getJSON("/api/calibracao?" + q, { method: "POST" }));
+    const r = await getJSON("/api/calibracao?" + q, { method: "POST" });
+    mostraCalibracao(r);
+    await mostraComparacao(r.objeto_mm);
   } catch (e) {
     $("cal-res").textContent = "Erro: " + e.message;
   }
 };
+
+// comparação entre distâncias: com o mesmo objeto, a focal não deve variar
+async function mostraComparacao(obj) {
+  try {
+    const c = await getJSON("/api/calibracao/comparacao?largura=" + obj.largura +
+                            "&altura=" + obj.altura);
+    const linhas = c.linhas.map((h) =>
+      "  " + h.distancia_regua_mm + " mm → fx " + h.fx_com_regua + " px, fy " + h.fy_com_regua + " px");
+    const atual = $("cal-res").textContent;
+    $("cal-res").textContent = atual + "\n\ncomparação (mesmo objeto):\n" +
+      (linhas.length ? linhas.join("\n") + "\n" : "") + c.veredito;
+  } catch (e) { /* sem comparação */ }
+}
 
 async function carregaCalibracao() {
   try {

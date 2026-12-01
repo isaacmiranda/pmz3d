@@ -65,6 +65,7 @@ ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint
 ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
 ARQ_META = "metadata.json"             # manifesto da passagem (formato do documento de ideia, 8.5)
 CALIBRACAO = os.path.join(HERE, "calibracao.json")  # último resultado de calibração
+CALIBRACAO_HIST = os.path.join(HERE, "calibracao_historico.json")  # resultados por distância
 CAL_QUADROS = 30                    # quadros brutos usados na calibração (~1 s a 30 fps)
 CAL_TOLERANCIA_MM = 20.0            # faixa de distância aceita para o objeto
 M_BORDA = 4                         # margem (px) para dizer que o animal toca a borda da imagem
@@ -184,6 +185,27 @@ def _ponto(d, fx, fy):
     return mm, x, y
 
 
+def _codifica_quadro(depth, conf, ts):
+    """Mensagem de um quadro: cabeçalho + profundidade uint16 (mm) + confiança float32.
+
+    Escreve direto no buffer final, sem cópias intermediárias. Os bytes são os mesmos
+    de HDR.pack + profundidade.astype('<u2') + confiança (testado em test_gatilho).
+    Altera `depth` no lugar (zeros para NaN/inf, limite de 0..65535).
+    """
+    h, w = depth.shape
+    n = h * w
+    dep = np.nan_to_num(depth, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    np.clip(dep, 0, 65535, out=dep)
+    tem_conf = conf is not None
+    buf = bytearray(HDR.size + 2 * n + (4 * n if tem_conf else 0))
+    HDR.pack_into(buf, 0, ts, h, w, 1 if tem_conf else 0)
+    np.frombuffer(buf, dtype="<u2", count=n, offset=HDR.size)[:] = dep.reshape(-1)
+    if tem_conf:
+        np.frombuffer(buf, dtype="<f4", count=n, offset=HDR.size + 2 * n)[:] = \
+            np.asarray(conf, dtype="<f4").reshape(-1)
+    return buf
+
+
 def _processo_camera(conn, max_range):
     """Processo dono da câmera. Só captura e envia cada quadro pelo pipe."""
     cam = ac.ArducamCamera()
@@ -210,13 +232,7 @@ def _processo_camera(conn, max_range):
             c = getattr(frame, "confidence_data", None)
             conf = None if c is None else np.array(c, dtype="<f4", copy=True)
             cam.releaseFrame(frame)
-            h, w = depth.shape
-            dep16 = np.clip(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0),
-                            0, 65535).astype("<u2")
-            corpo = HDR.pack(ts, h, w, 1 if conf is not None else 0) + dep16.tobytes()
-            if conf is not None:
-                corpo += conf.tobytes()
-            conn.send_bytes(corpo)
+            conn.send_bytes(_codifica_quadro(depth, conf, ts))
     except (EOFError, OSError, KeyboardInterrupt):
         pass  # processo principal fechou o pipe ou pediu para encerrar
     finally:
@@ -691,7 +707,7 @@ class TofCamera:
                 "quadros_max": rec["max"],
                 "quadros_perdidos": perdidos,
                 "quadros_descartados_por_taxa": rec["descartados_taxa"],
-                "fps_efetivo": round(len(frames) / dur, 2) if frames and dur > 0 else None,
+                "fps_gravado": round(len(frames) / dur, 2) if frames and dur > 0 else None,
                 "erro": erro,
             },
             "movimento": {
@@ -788,7 +804,44 @@ class TofCamera:
                 json.dump(r, f, ensure_ascii=False, indent=2)
         except OSError as e:
             print("erro ao salvar calibracao.json:", e, flush=True)
+        hist = self.historico_calibracao()
+        hist.append({k: r[k] for k in ("quando", "distancia_regua_mm", "profundidade_medida_mm",
+                                       "unidade_relativa", "fx_com_regua", "fy_com_regua",
+                                       "pixels_objeto", "objeto_mm")})
+        try:
+            with open(CALIBRACAO_HIST, "w", encoding="utf-8") as f:
+                json.dump(hist[-50:], f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            print("erro ao salvar historico de calibracao:", e, flush=True)
         return r
+
+    def historico_calibracao(self):
+        try:
+            with open(CALIBRACAO_HIST, encoding="utf-8") as f:
+                h = json.load(f)
+            return h if isinstance(h, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def comparar_calibracoes(self, largura, altura):
+        """Focal (fx e fy) de cada distância para o mesmo objeto. Se o sistema está certo,
+        a focal não varia com a distância: a dispersão mostra o problema."""
+        mesmos = [h for h in self.historico_calibracao()
+                  if abs(h["objeto_mm"]["largura"] - largura) < 0.01
+                  and abs(h["objeto_mm"]["altura"] - altura) < 0.01]
+        if len(mesmos) < 2:
+            return {"linhas": mesmos, "veredito": "precisa de pelo menos 2 distâncias "
+                                                  "com o mesmo objeto"}
+        fx = [h["fx_com_regua"] for h in mesmos]
+        media = sum(fx) / len(fx)
+        disp = (max(fx) - min(fx)) / media * 100
+        if disp < 10:
+            veredito = "focal consistente entre distâncias (variação %.0f%%)" % disp
+        else:
+            veredito = ("focal varia %.0f%% entre distâncias: confira a orientação do objeto "
+                        "e o tamanho em pixels; o campo de visão pode não ser o do documento"
+                        % disp)
+        return {"linhas": mesmos, "dispersao_fx_pct": round(disp, 1), "veredito": veredito}
 
     def ultima_calibracao(self):
         try:
@@ -1020,6 +1073,8 @@ def compactar_arquivo(caminho, ocioso=lambda: True):
         crc_dec = 0
         with gzip.open(tmp, "rb") as f:
             while True:
+                while not ocioso():  # a verificação também não compete com a gravação
+                    time.sleep(0.5)
                 bloco = f.read(COMPACT_BLOCO)
                 if not bloco:
                     break
@@ -1134,6 +1189,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(self.cam.legend_png, "image/png")
         if path == "/api/calibracao":
             return self._json(self.cam.ultima_calibracao())
+        if path == "/api/calibracao/comparacao":
+            q = parse_qs(url.query)
+            try:
+                larg = float(q.get("largura", ["0"])[0])
+                alt = float(q.get("altura", ["0"])[0])
+            except ValueError:
+                return self._json({"erro": "tamanho inválido"}, 400)
+            return self._json(self.cam.comparar_calibracoes(larg, alt))
         if path.startswith("/arquivos/"):
             return self._files(path[len("/arquivos/"):])
         self.send_error(404)

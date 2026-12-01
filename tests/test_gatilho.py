@@ -326,6 +326,75 @@ class TestCompactacao(unittest.TestCase):
         self.assertGreaterEqual(_t.time() - inicio, 0.9)
 
 
+class TestCodificacao(unittest.TestCase):
+    """A codificação otimizada tem de gerar exatamente os mesmos bytes da versão anterior."""
+
+    def _antiga(self, depth, conf, ts):
+        h, w = depth.shape
+        dep16 = np.clip(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0),
+                        0, 65535).astype("<u2")
+        corpo = S.HDR.pack(ts, h, w, 1 if conf is not None else 0) + dep16.tobytes()
+        if conf is not None:
+            corpo += conf.tobytes()
+        return corpo
+
+    def test_mesmos_bytes_com_confianca(self):
+        rng = np.random.default_rng(7)
+        d = rng.uniform(-50, 5000, (H, W)).astype(np.float32)
+        d[3, 4] = np.nan
+        d[5, 6] = np.inf
+        c = rng.uniform(0, 1700, (H, W)).astype("<f4")
+        esperado = self._antiga(d.copy(), c, 1.5)
+        self.assertEqual(bytes(S._codifica_quadro(d.copy(), c, 1.5)), esperado)
+
+    def test_mesmos_bytes_sem_confianca(self):
+        d = quadro(True)
+        self.assertEqual(bytes(S._codifica_quadro(d.copy(), None, 2.0)),
+                         self._antiga(d.copy(), None, 2.0))
+
+
+class TestComparacaoCalibracao(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.pasta, True)
+        self._antigo = S.CALIBRACAO_HIST
+        S.CALIBRACAO_HIST = os.path.join(self.pasta, "hist.json")
+        self.addCleanup(setattr, S, "CALIBRACAO_HIST", self._antigo)
+        self.cam = S.TofCamera.__new__(S.TofCamera)
+
+    def _grava(self, dist, fx):
+        h = self.cam.historico_calibracao()
+        h.append({"distancia_regua_mm": dist, "fx_com_regua": fx, "fy_com_regua": 240.0,
+                  "objeto_mm": {"largura": 42.0, "altura": 28.0}})
+        with open(S.CALIBRACAO_HIST, "w", encoding="utf-8") as f:
+            json.dump(h, f)
+
+    def test_precisa_de_duas_distancias(self):
+        self._grava(180, 200.0)
+        c = self.cam.comparar_calibracoes(42.0, 28.0)
+        self.assertIn("pelo menos 2", c["veredito"])
+
+    def test_focal_consistente(self):
+        self._grava(180, 200.0)
+        self._grava(280, 205.0)
+        c = self.cam.comparar_calibracoes(42.0, 28.0)
+        self.assertLess(c["dispersao_fx_pct"], 10)
+        self.assertIn("consistente", c["veredito"])
+
+    def test_focal_varia_com_a_distancia(self):
+        self._grava(180, 200.0)
+        self._grava(280, 130.0)
+        c = self.cam.comparar_calibracoes(42.0, 28.0)
+        self.assertGreater(c["dispersao_fx_pct"], 10)
+        self.assertIn("varia", c["veredito"])
+
+    def test_ignora_objetos_de_outro_tamanho(self):
+        self._grava(180, 200.0)
+        self._grava(280, 201.0)
+        c = self.cam.comparar_calibracoes(159.99, 74.36)
+        self.assertEqual(len(c["linhas"]), 0)
+
+
 class TestMapa(unittest.TestCase):
     def test_orientacao_180_inverte_a_imagem(self):
         a = np.arange(6).reshape(2, 3)
