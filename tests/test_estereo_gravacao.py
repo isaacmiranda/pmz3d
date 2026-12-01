@@ -1,0 +1,114 @@
+"""Testes da gravação estéreo ligada às passagens (com gravador e fonte falsos).
+
+/usr/bin/python3 -m unittest discover -s tests -v
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from pmz3d import estereo_arquivo as ea  # noqa: E402
+from pmz3d.estereo_gravacao import FonteJpegBruto, GravacaoEstereo  # noqa: E402
+
+
+class FakeGravador:
+    def __init__(self, pasta):
+        self.pasta = pasta
+        self.rec = None
+
+    def atual(self):
+        return self.rec, False
+
+    def abre(self, nome):
+        self.rec = {"dir": os.path.join(self.pasta, nome)}
+        os.makedirs(self.rec["dir"])
+
+    def fecha(self):
+        self.rec = None
+
+
+class FonteFake:
+    def __init__(self, quadros):
+        self.quadros = list(quadros)
+
+    def __call__(self):
+        return self.quadros.pop(0) if self.quadros else None
+
+
+class GravacaoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_grava_so_durante_a_passagem_e_fecha_o_arquivo(self):
+        g = FakeGravador(self.tmp)
+        fonte = FonteFake(
+            [
+                (0.0, b"\xff\xd8a\xff\xd9"),
+                (0.033, b"\xff\xd8b\xff\xd9"),
+                (0.066, b"\xff\xd8c\xff\xd9"),
+            ]
+        )
+        gr = GravacaoEstereo(fonte, g)
+        gr.passo()  # sem passagem: o quadro é descartado
+        self.assertEqual(gr.quadros, 0)
+        g.abre("p1")
+        gr.passo()
+        gr.passo()
+        self.assertEqual(gr.quadros, 2)
+        g.fecha()
+        gr.passo()  # passagem terminou: fecha o arquivo
+        idx = ea.indice(os.path.join(self.tmp, "p1"))
+        self.assertEqual(len(idx), 2)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "p1", "estereo_indice.json")))
+
+    def test_duas_passagens_geram_dois_arquivos(self):
+        g = FakeGravador(self.tmp)
+        fonte = FonteFake([(0.0, b"\xff\xd8a\xff\xd9"), (1.0, b"\xff\xd8b\xff\xd9")])
+        gr = GravacaoEstereo(fonte, g)
+        g.abre("p1")
+        gr.passo()
+        g.fecha()
+        g.abre("p2")
+        gr.passo()
+        gr.fecha()
+        self.assertEqual(len(ea.indice(os.path.join(self.tmp, "p1"))), 1)
+        self.assertEqual(len(ea.indice(os.path.join(self.tmp, "p2"))), 1)
+
+    def test_fonte_sem_quadro_nao_quebra(self):
+        g = FakeGravador(self.tmp)
+        gr = GravacaoEstereo(FonteFake([]), g)
+        g.abre("p1")
+        gr.passo()
+        self.assertEqual(gr.quadros, 0)
+        gr.fecha()
+
+
+class FonteBrutaTest(unittest.TestCase):
+    class CapFalsa:
+        def __init__(self, dados):
+            self.dados = dados
+
+        def read(self):
+            return (True, self.dados) if self.dados is not None else (False, None)
+
+    def test_devolve_bytes_e_instante(self):
+        import numpy as np
+
+        f = FonteJpegBruto(
+            self.CapFalsa(np.frombuffer(b"\xff\xd8x\xff\xd9", np.uint8)), lambda: 7.5
+        )
+        self.assertEqual(f(), (7.5, b"\xff\xd8x\xff\xd9"))
+
+    def test_sem_quadro_devolve_none(self):
+        self.assertIsNone(FonteJpegBruto(self.CapFalsa(None), lambda: 0)())
+
+
+if __name__ == "__main__":
+    unittest.main()

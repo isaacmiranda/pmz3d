@@ -271,6 +271,10 @@ dependem de sensores que não foram integrados:
   é desligado, porque os dois abririam passagens em paralelo.
 - `pmz3d/estereo.py`: captura da GXIVISION (2560×720, lentes lado a lado) e conferência da
   defasagem entre as lentes (A-7). Ainda não grava os quadros estéreo na passagem.
+- `pmz3d/estereo_arquivo.py` e `pmz3d/estereo_gravacao.py`: gravação dos quadros estéreo em um
+  arquivo por passagem (JPEG sem recodificar, índice recuperável). Ainda não ligado à câmera.
+- `tools/estereo.py`: extrai os quadros por lente (PNG ou JPEG); MP4 só com ffmpeg no PC.
+- `tools/calibra_estereo.py`: calibração do par com o tabuleiro 9×6.
 - `pmz3d/saude.py`: alerta quando um sensor ligado fica sem dados (aparece no painel).
 - `tools/sondagem.py`: lê um sensor isolado na bancada, sem o servidor.
 - `pmz3d/radar.py`: relatório do radar HLK-LD2450 (30 bytes, 256000 baud), comandos de

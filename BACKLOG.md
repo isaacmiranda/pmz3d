@@ -6,7 +6,7 @@ Revisado em 2026-12-01 contra o código e os commits (última revisão: commit d
 
 **Prioridade:** P0 bloqueia a coleta em campo; P1 necessário para o M1; P2 desejável; P3 do M2.
 
-Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 202 testes, todos passando.
+Testes: `bash tools/verifica.sh` (suíte Python, teste JS e lint). Última execução: 221 testes, todos passando.
 
 ## 1. Decisões (todas as perguntas de 2026-12-01 foram respondidas)
 
@@ -30,9 +30,10 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | G-3 | Leitor FM-503 | 🟡 | P0 | Protocolo, CRC, região US e trava de antena: ✅. Falta testar no Pi (🔧). GPIO como gatilho: ⬜ (biblioteca não testou). |
 | G-4 | Radar HLK-LD2450 | 🟡 | P0 | Decodificador e comandos: ✅. Sinal de y a confirmar na bancada (🔧). |
 | G-5 | LiDAR TOFSense-F2 | 🟡 | P1 | Decodificador e classificação: ✅. Modelo a confirmar na etiqueta (🔧). |
-| G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py`: separa as lentes e confere defasagem: ✅. Layout lado a lado confirmado pelo repositório de referência. **Não grava** quadros estéreo na passagem (⬜). |
+| G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py` (separa lentes, defasagem), `pmz3d/estereo_arquivo.py` (formato B: registros JPEG com índice, recuperável após queda de energia), `pmz3d/estereo_gravacao.py` (grava durante a passagem): ✅. Ferramenta `tools/estereo.py` extrai PNG/JPEG por lente: ✅. **Não ligado à câmera**: falta a fonte real (⬜) e confirmar que o OpenCV entrega o JPEG bruto com `CAP_PROP_CONVERT_RGB=0` (🔧). |
 | G-7 | Sincronia entre sensores (≤ 20 ms, A-7) | 🟡 | P1 | Conferência dentro do estéreo: ✅. Entre sensores diferentes: 🔧. |
 | G-8 | Eventos simulados | ✅ | P1 | `pmz3d/simulador.py`, cinco cenários. |
+| G-12 | Fonte estéreo real (V4L2, JPEG bruto) | ⬜ | P1 | Depende de confirmar `CAP_PROP_CONVERT_RGB=0` com a câmera. Se não funcionar, ler o dispositivo direto ou recodificar a 95. |
 | G-9 | Gatilho sem RFID e saída por tempo | ✅ | P0 | `SAIDA_CICLO_S` = 5 s, decidido. Testado com animal sem brinco. |
 | G-10 | Arduino | ✅ | P2 | Decidido: não usado no M1. |
 | G-11 | Alerta de sensor sem dados (O-5) | ✅ | P1 | `pmz3d/saude.py`, aparece no painel. Teste RFID: resposta sem tag conta como "vivo". |
@@ -50,6 +51,8 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | C-7 | Retenção manual | ✅ | P2 | `tools/retencao.py`; sem apagar automático (decisão 16). |
 | C-8 | Verificação periódica dos `.gz` | ⬜ | P2 | CRC32 já é conferido na compactação; falta rotina periódica. |
 | C-9 | Índice diário | 🟡 | P1 | `tools/pesagem.py indice` cria o índice de pesagem; o índice geral de passagens não existe. |
+| C-10 | Quadros estéreo no formato B | ✅ | P1 | Um `estereo.bin` por passagem, com índice. Sem recodificação. Testado com queda de energia simulada. |
+| C-11 | Extração dos quadros no PC | ✅ | P2 | `tools/estereo.py listar/extrair/video`. MP4 só no PC, com ffmpeg. |
 
 ## 4. Calibração e qualidade dos dados
 
@@ -61,6 +64,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | Q-4 | "Animal inteiro no quadro" (A-13) | 🟡 | P1 | Indicador existe no manifesto (`validade`). Calibração com dados reais: ⏳. |
 | Q-5 | Linha de base da GXIVISION (160 mm) | ✅ | P1 | Gravada em cada manifesto (`estereo.baseline_mm`). |
 | Q-6 | Gabarito geométrico (erro < 5 cm) | 🔧 | P1 | Precisa de gabarito físico. |
+| Q-9 | Calibração da unidade GXIVISION com o tabuleiro 9×6 | 🔧 | P1 | `tools/calibra_estereo.py` pronto e testado com tabuleiro sintético. Tabuleiro de 9×6 cantos internos confirmado na imagem de referência. Falta fotografar o tabuleiro com a unidade e conferir |T| contra os 160 mm. |
 | Q-7 | Direção dos 90° da lente | 🧑 | P1 | Ver D-B. |
 | Q-8 | Reaproveitar dados dos 27 animais | 🧑 | P2 | Aguarda acesso aos arquivos. |
 
@@ -170,3 +174,11 @@ Fonte: github.com/Mike-chunsheng/GXIVISION-BinocularCamera, branch `master` (arq
 - **Dependência confirmada no Pi:** o OpenCV 4.10 do Pi tem `cv2.ximgproc` (filtro guiado e WLS do `DepthMap-SGBM/main.py`).
 - **Parâmetros de referência para estudo:** SGBM com `numDisparities=128`, `blockSize=3`, filtro WLS com λ=80000, e filtro guiado (raio 8, eps 1000). Usar como ponto de partida, não como valor final.
 - **Pendência nova (P1):** calibrar a unidade com o tabuleiro e conferir a linha de base (T) contra os 160 mm.
+
+## Avanço sem hardware (2026-12-01, rodada estéreo)
+
+- Formato B implementado (`pmz3d/estereo_arquivo.py`) e ligado à passagem (`pmz3d/estereo_gravacao.py`), com fonte de JPEG bruto ainda não verificada.
+- Extração por lente para treino (`tools/estereo.py`), com PNG por padrão.
+- Calibração por tabuleiro (`tools/calibra_estereo.py`), testada com tabuleiro sintético.
+- Medido: sensibilidade do casamento estéreo à compressão JPEG (teste sintético, em `docs/dimensionamento_ssd.md`).
+- Confirmado pelo repositório de referência: tabuleiro 9×6, layout lado a lado, OpenCV do Pi com `ximgproc`.

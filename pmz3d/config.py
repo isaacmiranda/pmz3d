@@ -150,3 +150,6 @@ ESTEREO_DEFASAGEM_MAX_MS = 20.0  # A-7: defasagem máxima para parear os quadros
 # ---------- saúde dos sensores ----------
 
 SENSOR_SEM_DADOS_S = 10.0  # alerta quando um sensor ligado fica este tempo sem enviar dados
+ESTEREO_ARQ = "estereo.bin"  # quadros estéreo de uma passagem: registros JPEG com cabeçalho
+ESTEREO_INDICE = "estereo_indice.json"  # posições, instantes e tamanhos (pode ser refeito do .bin)
+TABULEIRO_CANTOS = (9, 6)  # cantos internos do tabuleiro de calibração GXIVISION (medido)

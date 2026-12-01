@@ -76,3 +76,10 @@ Pontos que mudam o projeto:
   antena de 5 dBi antes de operar.
 - **Modo gatilho por GPIO:** o leitor tem entradas/saídas GPIO (comandos N6–N9), mas a biblioteca
   os marca como não testados. Ainda não implementado.
+
+## Estéreo GXIVISION: captura do JPEG bruto (a verificar)
+
+O formato de gravação (B) copia os bytes JPEG que a câmera entrega, sem recodificar. Com o
+`cv2.VideoCapture` padrão, o OpenCV decodifica o MJPEG para BGR, e isso perde esse benefício.
+Na bancada, testar `CAP_PROP_CONVERT_RGB = 0` e confirmar se o retorno é o JPEG bruto. Se não for,
+ler o dispositivo direto (V4L2) ou recodificar a 95 e registrar isso no manifesto.
