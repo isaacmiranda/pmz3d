@@ -45,6 +45,10 @@ class LigarPorPadrao(unittest.TestCase):
         self.assertFalse(self.cam.ligada)
         self.assertEqual(self.cam.status()["camera"], {"ligada": False})
 
+    def test_camera_desligada_nao_gera_alerta_de_queda(self):
+        alertas = self.cam.status()["operacao"]["alertas"]
+        self.assertFalse(any("câmera sem quadros" in a for a in alertas), alertas)
+
     def test_acoes_bloqueadas_com_camera_desligada(self):
         with self.assertRaisesRegex(RuntimeError, "câmera desligada"):
             self.cam.start()

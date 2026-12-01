@@ -37,9 +37,13 @@ export function definirModo(novo) {
   }
 }
 
+/** Câmera ligada? Enquanto não estiver, a imagem não é pedida (evita quadro quebrado). */
+export const estadoImagem = { ligada: false };
+
 /** Define a imagem da pré-visualização: vídeo no tempo real, uma foto no resumo. */
 export function imagemAtual(ativa3d) {
   if (ativa3d) return;
+  if (!estadoImagem.ligada) return;
   const img = document.getElementById("prev");
   const t = Date.now();
   if (MODOS[modo].video) {

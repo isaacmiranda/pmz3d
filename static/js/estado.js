@@ -1,6 +1,6 @@
 // Estado da câmera, cabeçalho, passos da presença, sessões e ações de gravação.
 import { estadoBotoesCamera, mostraGravacao, mostraOperacao, mostraSemGravacao } from "./operacao.js";
-import { modoAtual } from "./modo.js";
+import { estadoImagem, modoAtual } from "./modo.js";
 import { $ } from "./util.js";
 
 /** Idade do último quadro acima da qual a câmera é considerada parada (s). */
@@ -68,6 +68,8 @@ function atualizaCamera(ligada, gravando) {
   $("cam-estado").textContent = ligada
     ? "ligada: captura liberada."
     : "desligada: ligue para liberar foto, gravação e calibração.";
+  estadoImagem.ligada = ligada;
+  $("prev-vazio").hidden = ligada;
   for (const [id, desabilitado] of Object.entries(estadoBotoesCamera(ligada, gravando))) {
     $(id).disabled = desabilitado;
   }

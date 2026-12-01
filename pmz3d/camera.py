@@ -348,7 +348,8 @@ class TofCamera:
             ultimo_quadro = self.last_ts
         agora = time.time()
         quadro_ha_s = round(agora - ultimo_quadro, 1) if ultimo_quadro else None
-        camera_parada = quadro_ha_s is None or quadro_ha_s > CAMERA_SEM_QUADRO_S
+        # câmera desligada não é falha: o alerta só vale com a câmera ligada
+        camera_parada = self._ligada and (quadro_ha_s is None or quadro_ha_s > CAMERA_SEM_QUADRO_S)
         geral = self.gravador.resumo_geral()
         disco = operacao.disco(self.gravador.out_dir)
         sistema = operacao.sistema()
