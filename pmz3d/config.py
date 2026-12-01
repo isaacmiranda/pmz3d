@@ -139,3 +139,14 @@ SENSOR_PORTA_LIDAR = "/dev/ttyS0"  # PROPOSTO: UART do Pi (confirmar na montagem
 SENSOR_PORTA_RADAR = "/dev/ttyUSB0"  # PROPOSTO: adaptador USB-TTL do radar
 SENSOR_PORTA_RFID = "/dev/ttyACM0"  # PROPOSTO: leitor FM-503 (padrão da biblioteca)
 RFID_ANTENA = {"ganho_dbi": RFID_ANTENA_GANHO_DBI}
+
+# ---------- estéreo GXIVISION (USB, 2560x720, duas lentes lado a lado) ----------
+
+ESTEREO_LARGURA = 2560
+ESTEREO_ALTURA = 720
+ESTEREO_FPS = 30
+ESTEREO_DEFASAGEM_MAX_MS = 20.0  # A-7: defasagem máxima para parear os quadros das duas lentes
+
+# ---------- saúde dos sensores ----------
+
+SENSOR_SEM_DADOS_S = 10.0  # alerta quando um sensor ligado fica este tempo sem enviar dados

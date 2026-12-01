@@ -72,9 +72,10 @@ def alertas(
     erro=None,
     alimentacao=None,
     queda=None,
+    sensores=None,
 ):
     """Lista de alertas para o operador. Lista vazia quando está tudo bem."""
-    avisos = []
+    avisos = list(sensores or [])
     aviso_alim = alerta_alimentacao(alimentacao)
     if aviso_alim:
         avisos.append(aviso_alim)

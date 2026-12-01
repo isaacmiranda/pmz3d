@@ -86,6 +86,7 @@ class TofCamera:
         self._ligada = False
         self._desligando = False
         self.ultima_queda = None
+        self.saude = None  # Saude dos sensores, quando o ciclo do lote estiver ligado
         self.gravador.iniciar_threads(compactar=iniciar_camera)
         if not iniciar_camera:
             self._ligada = True
@@ -386,6 +387,7 @@ class TofCamera:
                     erro=erro,
                     alimentacao=operacao.le_throttled(),
                     queda=self.ultima_queda,
+                    sensores=self.saude.avisos(time.time()) if self.saude else [],
                 ),
             },
         }

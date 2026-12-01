@@ -23,13 +23,16 @@ TICK_S = 0.5  # período do tick quando não há leituras
 class Sensores:
     """Traduz leituras de cada sensor em eventos do controlador do lote."""
 
-    def __init__(self, controlador):
+    def __init__(self, controlador, saude=None):
         self.controlador = controlador
+        self.saude = saude  # pmz3d.saude.Saude: marca quando cada sensor respondeu
         self._lidar = MapeadorLidar()
         self._radar = MapeadorRadar()
         self._rfid = MapeadorRFID()
 
     def aplica(self, ts, origem, dados):
+        if self.saude is not None:
+            self.saude.marca(origem, ts)
         if origem == "lidar":
             eventos = self._lidar.processa(ts, dados)
         elif origem == "radar":
@@ -106,7 +109,8 @@ def leitor_rfid(leitor):
         epcs = leitor.le_varios()
     except Exception:  # erro de leitura do leitor: não derruba o serviço
         return []
-    return [(agora, epcs)] if epcs else []
+    # o leitor respondeu mesmo sem tags: isso conta como "sensor vivo"
+    return [(agora, epcs)]
 
 
 def abre_portas(config_mod):

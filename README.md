@@ -269,6 +269,10 @@ dependem de sensores que não foram integrados:
 - `pmz3d/sensores.py`: liga radar, LiDAR e RFID ao ciclo do lote, com threads leitoras e uma
   consumidora. Desligado por padrão (`SENSORES_HABILITADOS`): com a opção ligada, o gatilho visual
   é desligado, porque os dois abririam passagens em paralelo.
+- `pmz3d/estereo.py`: captura da GXIVISION (2560×720, lentes lado a lado) e conferência da
+  defasagem entre as lentes (A-7). Ainda não grava os quadros estéreo na passagem.
+- `pmz3d/saude.py`: alerta quando um sensor ligado fica sem dados (aparece no painel).
+- `tools/sondagem.py`: lê um sensor isolado na bancada, sem o servidor.
 - `pmz3d/radar.py`: relatório do radar HLK-LD2450 (30 bytes, 256000 baud), comandos de
   configuração e alvo no corredor. A convenção de sinal está em `docs/hardware.md`.
 - `pmz3d/lote.py` e `pmz3d/simulador.py`: liga o ciclo aos registros de gravação e testa

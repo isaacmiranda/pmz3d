@@ -95,7 +95,15 @@ def inicia_sensores(cam):
         "radar": lambda: sn.leitor_radar(radar),
         "rfid": lambda: sn.leitor_rfid(rfid),
     }
-    servico = sn.ServicoSensores(sn.Sensores(ControladorLote(cam.gravador, Ciclo())), leitores)
+    import time
+
+    from pmz3d.saude import Saude
+
+    saude = Saude(["lidar", "radar", "rfid"], time.time(), cfg.SENSOR_SEM_DADOS_S)
+    cam.saude = saude
+    servico = sn.ServicoSensores(
+        sn.Sensores(ControladorLote(cam.gravador, Ciclo()), saude=saude), leitores
+    )
     servico.inicia()
     print("sensores: radar, LiDAR e RFID ligados ao ciclo do lote", flush=True)
     return servico
