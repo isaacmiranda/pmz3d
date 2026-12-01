@@ -30,7 +30,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | G-3 | Leitor FM-503 | 🟡 | P0 | Protocolo, CRC, região US e trava de antena: ✅. Falta testar no Pi (🔧). GPIO como gatilho: ⬜ (biblioteca não testou). |
 | G-4 | Radar HLK-LD2450 | 🟡 | P0 | Decodificador e comandos: ✅. Sinal de y a confirmar na bancada (🔧). |
 | G-5 | LiDAR TOFSense-F2 | 🟡 | P1 | Decodificador e classificação: ✅. Modelo a confirmar na etiqueta (🔧). |
-| G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py`: separa as lentes e confere defasagem: ✅. **Não grava** quadros estéreo na passagem (⬜). Formato lado a lado é suposição (🔧). |
+| G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py`: separa as lentes e confere defasagem: ✅. Layout lado a lado confirmado pelo repositório de referência. **Não grava** quadros estéreo na passagem (⬜). |
 | G-7 | Sincronia entre sensores (≤ 20 ms, A-7) | 🟡 | P1 | Conferência dentro do estéreo: ✅. Entre sensores diferentes: 🔧. |
 | G-8 | Eventos simulados | ✅ | P1 | `pmz3d/simulador.py`, cinco cenários. |
 | G-9 | Gatilho sem RFID e saída por tempo | ✅ | P0 | `SAIDA_CICLO_S` = 5 s, decidido. Testado com animal sem brinco. |
@@ -159,3 +159,14 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 2. **No Pi, com você:** Q-1 (focal), C-2 (orçamento por passagem), M-1 a M-3 (FPS e perdas), SSD real (C-5), fonte nova (E-6) e O-1.
 3. **Na bancada, com os sensores:** `docs/bancada.md`, em ordem: LiDAR, radar (sinal de y), RFID (potência e Anatel).
 4. **Decisões pendentes:** D-B, D-C e Q-2.
+
+## Repositório de referência GXIVISION (estudo, 2026-12-01)
+
+Fonte: github.com/Mike-chunsheng/GXIVISION-BinocularCamera, branch `master` (arquivos grandes em Git LFS, baixados pela API do LFS). Pontos que mudam o backlog:
+
+- **Layout confirmado:** quadro 2560×720 lado a lado, lentes de 1280×720 (`StereoCapture/cap.py`).
+- **Tamanho medido:** cada lente em JPEG pesa cerca de 198 kB (qualidade 95). Par de ~400 kB; o SSD recomendado passa a 512 GB para duas sessões (ver `docs/dimensionamento_ssd.md`).
+- **Calibração é por unidade:** a matriz da câmera, a distorção e a translação `T` (baseline de cerca de 86 mm no exemplo) são do módulo deles. **A nossa unidade precisa de calibração própria** com o tabuleiro `02-Binocular camera calibration board.jpg`. A linha de base de 160 mm que gravamos só vale se a unidade estiver nessa configuração (Q-5 precisa de conferência, 🔧).
+- **Dependência confirmada no Pi:** o OpenCV 4.10 do Pi tem `cv2.ximgproc` (filtro guiado e WLS do `DepthMap-SGBM/main.py`).
+- **Parâmetros de referência para estudo:** SGBM com `numDisparities=128`, `blockSize=3`, filtro WLS com λ=80000, e filtro guiado (raio 8, eps 1000). Usar como ponto de partida, não como valor final.
+- **Pendência nova (P1):** calibrar a unidade com o tabuleiro e conferir a linha de base (T) contra os 160 mm.

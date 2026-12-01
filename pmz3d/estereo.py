@@ -1,9 +1,10 @@
 """Captura estéreo da GXIVISION: um quadro 2560x720 com as duas lentes lado a lado.
 
-Suposição a confirmar na bancada: a metade esquerda do quadro é a lente esquerda, e a direita é a
-direita (cada uma 1280x720). O módulo confere a defasagem entre as duas quando o driver entrega
-os instantes de cada metade separadamente (A-7). Com o quadro sincronizado de fábrica, a
-defasagem é zero, mas a conferência fica para pegar um problema de driver.
+Layout confirmado pelo repositório de referência (StereoCapture/cap.py): a metade esquerda
+([:, :1280]) é a lente esquerda, a direita ([:, 1280:]) é a lente direita, cada uma 1280x720.
+O módulo confere a defasagem entre as duas quando o driver entrega os instantes de cada metade
+separadamente (A-7). Com o quadro sincronizado de fábrica, a defasagem é zero, mas a conferência
+fica para pegar um problema de driver.
 
 A captura de vídeo (OpenCV/V4L2) é injetável para os testes.
 """
