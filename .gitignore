@@ -1,0 +1,10 @@
+# Python e ferramentas
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# Estado local da máquina (gerado em execução, não versionar)
+servidor.log
+visual.json
+calibracao.json
+calibracao_historico.json

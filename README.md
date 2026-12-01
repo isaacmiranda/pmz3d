@@ -247,6 +247,31 @@ python3 tools/calibra_objeto.py --largura 42 --altura 28 --distancia 280 [--serv
 
 Estima a unidade da profundidade (esperado 1,0 para mm), a distância focal efetiva em cada eixo e a razão fx/fy. Na página, o mesmo cálculo está no bloco "Calibração", e a área do objeto pode ser desenhada na imagem.
 
+## Módulos novos (sem hardware)
+
+Estes módulos são funções puras, testadas sem câmera. Ainda não estão ligados ao servidor, porque
+dependem de sensores que não foram integrados:
+
+- `pmz3d/ciclo.py`: modos PRONTO e ECONOMIA LEVE, leitura RFID anexada à passagem, fila e fronteira
+  entre animais (ideia.md, 8.1A). `campos_para_manifesto` gera os campos para o `metadata.json`.
+- `pmz3d/energia.py`: monitor de bateria (corte em 10,8 V por 60 s) e cálculos de autonomia (8.7).
+- `pmz3d/pesagem.py`: importa a pesagem manual (`id_animal,data,hora,peso_kg,responsavel`) e associa
+  às passagens por EID ou por horário (8.4). `tools/passagens.py indice -p` ainda associa só por EID.
+- `pmz3d/rfid.py`: trava que impede ligar o leitor sem antena declarada (S-1).
+- `pmz3d/desligamento.py`: encerramento seguro das gravações (parada, fechamento, escrita, compactação).
+- `deploy/rotaciona_log.sh`: gira o `servidor.log` (usado por `deploy/iniciar.sh`).
+- `docs/api_passagem.schema.json`: esquema JSON da passagem para integração (P-7, rascunho).
+- `docs/seguranca.md`: notas de segurança dos emissores ópticos e RF.
+
+Versões observadas no Pi: `deploy/versoes-pi.txt`.
+
+## Verificação antes de commitar
+
+    bash tools/verifica.sh
+
+Roda os testes Python, o teste dos módulos JS e o lint (ruff). Sai com código diferente de zero se
+algo falhar.
+
 ## Testes
 
 Rodam na VM, sem câmera (a câmera e o OpenCV são substituídos por dublês):

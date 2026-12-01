@@ -7,6 +7,7 @@ SAIDA="${PMZ3D_OUT:-$HOME/tof_capturas}"
 LOG="$PASTA/servidor.log"
 cd "$PASTA" || exit 1
 while true; do
+  "$PASTA/deploy/rotaciona_log.sh" "$LOG"
   echo "$(date -Iseconds) iniciando servidor" >> "$LOG"
   /usr/bin/python3 server.py --range 4000 --out "$SAIDA" >> "$LOG" 2>&1
   echo "$(date -Iseconds) servidor saiu (código $?), reiniciando em 5 s" >> "$LOG"

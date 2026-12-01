@@ -80,3 +80,18 @@ CAMERA_SEM_QUADRO_S = 3.0  # sem quadro há mais que isto: câmera parada
 # ---------- compactação ----------
 
 COMPACT_BLOCO = 1 << 20  # bloco de leitura/escrita da compactação (1 MB)
+
+# ---------- ciclo do lote (documento de ideia, 8.1A; valores PROPOSTOS) ----------
+
+T_INATIVO_S = 120.0  # s sem atividade (radar/LiDAR/RFID) para entrar em ECONOMIA LEVE
+DEBOUNCE_EPC_S = 4.0  # o mesmo EPC não abre nova passagem dentro desta janela (3–5 s)
+
+# ---------- energia (documento de ideia, 8.7; valores PROPOSTOS) ----------
+
+BATERIA_CORTE_V = 10.8  # abaixo disto por tempo prolongado: suspende capturas e desliga
+BATERIA_CORTE_S = 60.0  # tempo abaixo do corte antes de agir (evita desligar por pico)
+
+# ---------- pesagem manual (documento de ideia, 8.4; formato PROPOSTO) ----------
+
+PESAGEM_JANELA_S = 24 * 3600.0  # diferença máxima passagem x pesagem (aberto: mesmo dia)
+SAIDA_CICLO_S = 3.0  # PROPOSTO: s sem alvo nem leitura para considerar que o animal saiu
