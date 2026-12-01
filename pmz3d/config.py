@@ -131,3 +131,11 @@ RFID_REGIAO = (
 )
 RFID_BAUD = 115200  # recomendado pelo datasheet; a biblioteca detecta o baud atual do leitor
 RFID_POTENCIA_DBM = 25  # PROPOSTO: potência de partida; confirmar com o limite de EIRP da Anatel
+
+# ---------- sensores no servidor (integração; desligada até os sensores estarem no Pi) ----------
+
+SENSORES_HABILITADOS = False  # liga o ciclo do lote alimentado por radar, LiDAR e RFID
+SENSOR_PORTA_LIDAR = "/dev/ttyS0"  # PROPOSTO: UART do Pi (confirmar na montagem)
+SENSOR_PORTA_RADAR = "/dev/ttyUSB0"  # PROPOSTO: adaptador USB-TTL do radar
+SENSOR_PORTA_RFID = "/dev/ttyACM0"  # PROPOSTO: leitor FM-503 (padrão da biblioteca)
+RFID_ANTENA = {"ganho_dbi": RFID_ANTENA_GANHO_DBI}

@@ -266,6 +266,9 @@ dependem de sensores que não foram integrados:
   classificação em piso ou animal, que gera os eventos do ciclo.
 - `pmz3d/fm50x.py`: protocolo do leitor RFID FM-503 (ASCII, CRC GENIBUS, região 915–928 MHz).
   Não liga sem antena declarada. Ver `docs/hardware.md` para os pontos de atenção.
+- `pmz3d/sensores.py`: liga radar, LiDAR e RFID ao ciclo do lote, com threads leitoras e uma
+  consumidora. Desligado por padrão (`SENSORES_HABILITADOS`): com a opção ligada, o gatilho visual
+  é desligado, porque os dois abririam passagens em paralelo.
 - `pmz3d/radar.py`: relatório do radar HLK-LD2450 (30 bytes, 256000 baud), comandos de
   configuração e alvo no corredor. A convenção de sinal está em `docs/hardware.md`.
 - `pmz3d/lote.py` e `pmz3d/simulador.py`: liga o ciclo aos registros de gravação e testa

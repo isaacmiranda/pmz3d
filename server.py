@@ -78,10 +78,34 @@ def inicia_bateria(cam):
     return parar
 
 
+def inicia_sensores(cam):
+    """Liga radar, LiDAR e RFID ao ciclo do lote, se SENSORES_HABILITADOS estiver ligado."""
+    from pmz3d import config as cfg
+    from pmz3d import sensores as sn
+    from pmz3d.ciclo import Ciclo
+    from pmz3d.lote import ControladorLote
+
+    if not cfg.SENSORES_HABILITADOS:
+        return None
+    # com o ciclo no comando, o gatilho visual não pode abrir passagens em paralelo
+    cam.gatilho.ativo = False
+    lidar, radar, rfid = sn.abre_portas(cfg)
+    leitores = {
+        "lidar": lambda: sn.leitor_lidar(lidar),
+        "radar": lambda: sn.leitor_radar(radar),
+        "rfid": lambda: sn.leitor_rfid(rfid),
+    }
+    servico = sn.ServicoSensores(sn.Sensores(ControladorLote(cam.gravador, Ciclo())), leitores)
+    servico.inicia()
+    print("sensores: radar, LiDAR e RFID ligados ao ciclo do lote", flush=True)
+    return servico
+
+
 def principal(argv=None):
     args = monta_argumentos(argv)
     cam = TofCamera(args.range, resolve_destino(args.out), save_png=args.png)
     inicia_bateria(cam)
+    inicia_sensores(cam)
     Handler.cam = cam
     with open(os.path.join(RAIZ, "index.html"), "rb") as f:
         Handler.pagina = f.read()
