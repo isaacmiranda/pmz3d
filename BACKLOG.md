@@ -223,3 +223,4 @@ Os animais podem não ter brinco RFID UHF. O sistema tem de gravar e validar pas
 - Verificar o `atualizar.sh` no Pi real.
 
 - **Radar HLK-LD2450 (G-4):** `pmz3d/radar.py` decodifica o relatório de alvos (30 bytes, convenção de sinal do fabricante), monta os comandos de configuração e gera eventos de alvo no corredor. Testes em `tests/test_radar.py`. Falta testar com o sensor no Pi e confirmar o sinal de y com um alvo conhecido.
+- **Leitor RFID FM-503 (G-3):** `pmz3d/fm50x.py` implementa o protocolo ASCII (CRC GENIBUS, leitura única e múltipla, região, potência, baud). A trava de antena vale desde a construção. Testes em `tests/test_fm50x.py`. Novas decisões: região US (915–928 MHz), baud 115200 recomendado, potência de partida PROPOSTA (25 dBm) a confirmar com a Anatel. Sem RSSI no protocolo: RF-06 com filtro por RSSI não é possível. Falta testar com o leitor no Pi e avaliar o GPIO como gatilho (não testado pela biblioteca).

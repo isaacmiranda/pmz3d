@@ -123,3 +123,11 @@ BATERIA_INTERVALO_S = 5.0  # período de leitura da bateria
 RADAR_BAUD = 256000  # padrão do LD2450 (a biblioteca csRon usa o mesmo valor)
 RADAR_ALCANCE_MM = 8000  # alcance de detecção do sensor (especificação)
 RADAR_CORREDOR_MEIA_LARGURA_MM = 1000  # PROPOSTO: alvo com |x| acima disto fica fora do corredor
+
+# ---------- leitor RFID FM-50x (protocolo ASCII; ver pmz3d/fm50x.py) ----------
+
+RFID_REGIAO = (
+    "US"  # 915–928 MHz, como no projeto (código 01 do leitor; a biblioteca usa EU por padrão)
+)
+RFID_BAUD = 115200  # recomendado pelo datasheet; a biblioteca detecta o baud atual do leitor
+RFID_POTENCIA_DBM = 25  # PROPOSTO: potência de partida; confirmar com o limite de EIRP da Anatel
