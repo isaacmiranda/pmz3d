@@ -144,6 +144,23 @@ def cmd_nuvens(a):
     print(f"{prof.shape[0]} nuvens em {a.saida} (intrínsecas aproximadas)")
 
 
+def cmd_png(a):
+    """Um PNG por quadro. Padrão: 16 bits em escala de cinza, com o valor em mm (sem perda)."""
+    import cv2  # só este comando precisa do OpenCV
+    meta, prof, conf = carregar(a.pasta)
+    os.makedirs(a.saida, exist_ok=True)
+    for k in range(prof.shape[0]):
+        quadro = prof[k]
+        if a.cor:
+            g = np.clip(quadro.astype(np.float32) * 255.0 / a.alcance, 0, 255).astype(np.uint8)
+            img = cv2.applyColorMap(g, cv2.COLORMAP_RAINBOW)  # só para inspeção visual
+        else:
+            img = quadro  # uint16: o OpenCV grava PNG de 16 bits
+        cv2.imwrite(os.path.join(a.saida, f"frame_{k:05d}.png"), img)
+    modo = "colorido (8 bits, inspeção)" if a.cor else "16 bits em mm (treinamento)"
+    print(f"{prof.shape[0]} PNGs em {a.saida}: {modo}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -163,6 +180,14 @@ def main(argv=None):
     p.add_argument("-o", "--saida", required=True)
     p.add_argument("--passo", type=int, default=2)
     p.set_defaults(fn=cmd_nuvens)
+
+    p = sub.add_parser("png")
+    p.add_argument("pasta")
+    p.add_argument("-o", "--saida", required=True)
+    p.add_argument("--cor", action="store_true",
+                   help="gera PNG colorido de 8 bits, só para inspeção (não usar no treino)")
+    p.add_argument("--alcance", type=int, default=4000, help="alcance em mm, para o modo --cor")
+    p.set_defaults(fn=cmd_png)
 
     a = ap.parse_args(argv)
     a.fn(a)
