@@ -229,7 +229,11 @@ export async function atualizaSessoes() {
     corpo.append(tr);
   }
   tabela.append(corpo);
-  box.append(tabela);
+  // rolagem horizontal no celular: a tabela não empurra a página para o lado
+  const rolagem = document.createElement("div");
+  rolagem.className = "tabela-rolagem";
+  rolagem.append(tabela);
+  box.append(rolagem);
 }
 
 export async function acao(url, texto) {
