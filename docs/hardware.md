@@ -8,8 +8,25 @@ Dispositivos confirmados pelo usuário, com o papel de cada um no sistema.
 | GXIVISION estéreo | Módulo USB de visão estéreo 3D 720P, lente dupla, 2560×720 a 30 fps, mesmo quadro sincronizado, linha de base ajustável, lente 3 mm / 90° | Nuvem estéreo; referência geométrica | Driver pendente (G-6) |
 | HLK-LD2450 | Radar de 24 GHz, detecção de corpo humano e trajetória, alcance de 8 m | Gatilho antecipado (aproximação) e trajetória; abre passagem | Driver pendente (G-4) |
 | TOFSense-F2 | LiDAR | Detecta o piso entre animais (fronteira da fila) e confirma presença | Driver pendente (G-5) |
-| Fonkan FM-503 | Leitor UHF, 915–928 MHz, com antena externa | Identificação por brinco RFID, quando o animal tem brinco | Driver pendente (G-3) |
-| Jetson Nano + ZED | Referência paralela (decisão C1) | Comparação de rotas | Opcional no M1 |
+| Fonkan FM-503 | Leitor UHF, 915–928 MHz, antena externa de 5 dBi (decidido) | Identificação por brinco RFID, quando o animal tem brinco | Driver pendente (G-3) |
+| Jetson Nano + ZED | — | Fora do M1 (adiado pelo usuário em 2026-12-01; muda a decisão C1 da equipe) | Fora do M1 |
+
+## Posição das lentes
+
+As duas lentes da GXIVISION ficam ao longo do eixo maior do pórtico, não longe do corredor
+(decisão do usuário, 2026-12-01). A direção exata do eixo de visão (90° horizontal ou diagonal)
+ainda deve ser confirmada com `v4l2-ctl` (Q2).
+
+## Armazenamento
+
+SSD USB quando montado e gravável (`/dev/sdX`); sem SSD, grava no cartão SD. Um SSD montado só
+como leitura cai para o cartão. Ver `pmz3d/armazenamento.py` e `--out auto` (padrão do `iniciar.sh`).
+
+## Alimentação (pendência do Pi)
+
+Em 2026-12-01 o Pi acusava subtensão ativa (`vcgencmd get_throttled` = `0x50005`), com 18
+reinícios da câmera no log. Suspeita principal: fonte insuficiente para câmera e periféricos USB.
+Confirmar com fonte oficial de 5 V / 2,5 A ou mais e cabo curto.
 
 ## Exigência: funcionar sem RFID
 

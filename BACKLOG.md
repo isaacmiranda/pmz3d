@@ -25,7 +25,7 @@ Base: documento de ideia (seções 8–14), pendências da memória de retomada 
 | D-5 | Rede da VM até o Pi na bancada e no campo (Ethernet, Wi-Fi ou VPN) | P2 | Decisão |
 | D-6 | Bateria no M1 ou só no produto final | P2 | Decisão |
 | D-7 | Pi 4 + Coral ou Pi 5 + Hailo no M2 | P3 | Decisão |
-| D-8 | Jetson Nano + ZED como referência paralela (C1): relógio e sensores | P1 | Decisão |
+| D-8 | Jetson Nano + ZED: **fora do M1** (decidido pelo usuário, 2026-12-01) | — | Decidido |
 
 ## 2. Integração do gatilho e sensores
 
@@ -63,7 +63,7 @@ Base: documento de ideia (seções 8–14), pendências da memória de retomada 
 | Q-2 | Unidade da confiança e quantização uint16 (pendência 3) | P1 | Pi |
 | Q-3 | Limiares PARADO e MOVIMENTO com gravações reais (pendência 2) | P1 | Pi |
 | Q-4 | Indicador "animal inteiro no quadro" (A-13) e passagem válida (8.0) | P1 | VM, Pi |
-| Q-5 | Baseline ajustável da GXIVISION: faixa 120–200 mm, registrada nos metadados (A-14) | P1 | HW |
+| Q-5 | Baseline ajustável da GXIVISION: 160 mm decidido, registrado nos metadados (A-14) | P1 | HW |
 | Q-6 | Gabarito geométrico com erro < 5 cm (TEST-VIS-02) | P1 | HW |
 | Q-7 | Direção dos 90° da lente (Q2) com `v4l2-ctl` | P1 | Pi |
 | Q-8 | Reaproveitar dados de 27 animais já coletados (Q6) | P2 | Decisão |
@@ -187,3 +187,13 @@ Os animais podem não ter brinco RFID UHF. O sistema tem de gravar e validar pas
 - **R-3 (P1, VM):** pesagem de animais sem brinco: só por horário, sempre com `conferido_por` do operador (W-1).
 - **R-4 (P1, HW):** validar o LD2450 com animais, incluindo a separação do curral vizinho e o alcance útil de 8 m.
 - **R-5 (P1, HW):** validar a saída por tempo em campo (valor de 3 s é provisório).
+
+
+## Atualização 2026-12-01 (decisões e diagnóstico)
+
+- **Antena FM-503:** 5 dBi (`RFID_ANTENA_GANHO_DBI`). Feito.
+- **SSD USB:** detecção e fallback para cartão SD (`pmz3d/armazenamento.py`, `--out auto`). Feito e testado; falta verificar no Pi com SSD real.
+- **Jetson:** fora do M1.
+- **Lentes:** ao longo do eixo maior do pórtico, não longe do corredor.
+- **Diagnóstico do Pi (novo, P0):** subtensão ativa (`throttled=0x50005`); "câmera parou" 18 vezes no log, sempre seguido de reinício. Trocar a fonte antes de qualquer ajuste de software.
+- **Pi, pendente:** aplicar `pmz3d/` com `--out auto` (exige reinício do servidor, com coleta parada).

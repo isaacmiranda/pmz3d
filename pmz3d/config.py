@@ -95,3 +95,8 @@ BATERIA_CORTE_S = 60.0  # tempo abaixo do corte antes de agir (evita desligar po
 
 PESAGEM_JANELA_S = 24 * 3600.0  # diferença máxima passagem x pesagem (aberto: mesmo dia)
 SAIDA_CICLO_S = 5.0  # s sem alvo nem leitura para considerar que o animal saiu (decidido: 5 s)
+
+# ---------- armazenamento e antena (decisões do usuário, 2026-12-01) ----------
+
+DESTINO_SSD_SUBPASTA = "tof_capturas"  # pasta criada dentro do SSD montado
+RFID_ANTENA_GANHO_DBI = 5.0  # ganho da antena do FM-503 (dBi), decidido pelo usuário

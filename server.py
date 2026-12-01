@@ -14,6 +14,7 @@ import os
 import signal
 from http.server import ThreadingHTTPServer
 
+from pmz3d.armazenamento import escolhe_destino, le_mounts
 from pmz3d.camera import TofCamera
 from pmz3d.rotas import Handler
 
@@ -33,8 +34,8 @@ def monta_argumentos(argv=None):
     )
     ap.add_argument(
         "--out",
-        default=os.path.expanduser("~/tof_capturas"),
-        help="pasta onde as passagens são gravadas",
+        default="auto",
+        help="pasta das passagens; 'auto' usa o SSD USB se montado e gravável, senão ~/tof_capturas",
     )
     ap.add_argument(
         "--png",
@@ -44,9 +45,19 @@ def monta_argumentos(argv=None):
     return ap.parse_args(argv)
 
 
+def resolve_destino(valor):
+    """Pasta de gravação: caminho explícito ou 'auto' (SSD USB, com cartão SD de reserva)."""
+    if valor != "auto":
+        return valor
+    padrao = os.path.expanduser("~/tof_capturas")
+    pasta, tipo = escolhe_destino(padrao, le_mounts())
+    print(f"gravação em {pasta} ({tipo})", flush=True)
+    return pasta
+
+
 def principal(argv=None):
     args = monta_argumentos(argv)
-    cam = TofCamera(args.range, args.out, save_png=args.png)
+    cam = TofCamera(args.range, resolve_destino(args.out), save_png=args.png)
     Handler.cam = cam
     with open(os.path.join(RAIZ, "index.html"), "rb") as f:
         Handler.pagina = f.read()

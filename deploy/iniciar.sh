@@ -3,7 +3,7 @@
 # Usado pelo crontab do usuário (@reboot). Não precisa de root.
 #   crontab -e  ->  @reboot /home/pi/pmz3d/deploy/iniciar.sh
 PASTA="$HOME/pmz3d"
-SAIDA="${PMZ3D_OUT:-$HOME/tof_capturas}"
+SAIDA="${PMZ3D_OUT:-auto}"  # auto: SSD USB se montado, senão ~/tof_capturas
 LOG="$PASTA/servidor.log"
 cd "$PASTA" || exit 1
 while true; do
