@@ -3,16 +3,25 @@
 
 Sobe um servidor HTTP na rede local. No navegador:
   - pré-visualização ao vivo da profundidade (colorida), com medição por toque;
+  - nuvem de pontos 3D;
+  - orientação da visualização (girar, espelhar) e média temporal de quadros;
+  - indicador de presença comparado com o piso vazio;
   - "Foto": grava 1 quadro;
   - "Gravar" / "Parar": grava uma sequência de quadros numa pasta por sessão;
   - lista das sessões gravadas, com links para baixar os arquivos.
 
-Desempenho (pensado para o Raspberry Pi 3 B):
-  - a captura roda numa thread; a gravação em disco roda noutra, por uma fila.
-    Se o disco não acompanhar, quadros são descartados e contados (não travam a câmera);
+Arquitetura (pensada para o Raspberry Pi 3 B):
+  - um processo só para a câmera: o SDK segura o GIL do Python enquanto espera
+    cada quadro, o que travava a gravação quando tudo rodava no mesmo processo.
+    Esse processo só captura e envia os quadros por um pipe;
+  - no processo principal, uma thread lê os quadros e atende a visualização; outra
+    thread grava em disco, numa fila. Se o disco não acompanhar, quadros são
+    descartados e contados, sem travar a captura;
   - a pré-visualização JPEG só é gerada enquanto há um navegador vendo o stream,
     e no máximo PREVIEW_FPS vezes por segundo;
-  - PNG colorido por quadro é opcional (--png), pois é caro para o Pi.
+  - gravações guardam sempre o quadro bruto do sensor (uint16 mm e confiança
+    float32), em um arquivo sequencial por sessão. Orientação e média afetam
+    só a visualização.
 
 Depende só de ArducamDepthCamera, numpy e opencv (instalados pelo
 Install_dependencies.sh do repositório ArduCAM/Arducam_tof_camera).
@@ -22,11 +31,15 @@ import argparse
 import html
 import json
 import math
+import multiprocessing as mp
 import os
 import queue
 import shutil
+import struct
 import threading
 import time
+import warnings
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
@@ -35,6 +48,9 @@ import numpy as np
 import ArducamDepthCamera as ac
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_VISUAL = os.path.join(HERE, "visual.json")  # orientação e filtro escolhidos na página
+ARQ_PROF = "profundidade_uint16.bin"   # quadros sequenciais, cada um h x w uint16 (mm)
+ARQ_CONF = "confianca_float32.bin"     # quadros sequenciais, cada um h x w float32
 MIN_FREE_BYTES = 200 * 1024 * 1024  # não inicia/continua gravação com menos de 200 MB livres
 DISK_CHECK_EVERY = 100              # confere o disco a cada N quadros gravados
 PREVIEW_FPS = 10                    # teto da pré-visualização enviada ao navegador
@@ -44,6 +60,16 @@ PONTO_RAIO = 2                      # medição de ponto usa mediana de (2R+1)x(
 # campo de visão da ToF (levantado do documento de ideia). Aproximado: a calibrar.
 FOV_H_DEG = 62.8
 FOV_V_DEG = 37.9
+# a câmera do projeto está montada de cabeça para baixo: 180° é o padrão
+VISTA_PADRAO = {"rot": 180, "fh": False, "fv": False, "filtro": 1}
+ROTS = (0, 90, 180, 270)
+FILTROS = (1, 3, 5, 9)
+HIST_MAX = max(FILTROS)
+PRESENCA_DIF_MM = 300   # objeto mais perto que o piso vazio por este valor conta como presença
+PRESENCA_FRAC = 0.05    # fração mínima de pixels para dizer "objeto detectado"
+
+# cabeçalho de cada quadro enviado pelo processo da câmera: instante, altura, largura, tem confiança
+HDR = struct.Struct("<dIIB")
 
 CTYPES = {
     ".png": "image/png",
@@ -55,8 +81,100 @@ CTYPES = {
 cv2.setNumThreads(1)  # imagens pequenas: threads extras só custam no Pi
 
 
+def validar_vista(v):
+    """Devolve a configuração validada ou None."""
+    try:
+        rot = int(v["rot"])
+        filtro = int(v["filtro"])
+        fh = bool(v["fh"])
+        fv = bool(v["fv"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if rot not in ROTS or filtro not in FILTROS:
+        return None
+    return {"rot": rot, "fh": fh, "fv": fv, "filtro": filtro}
+
+
+def ler_vista():
+    try:
+        with open(CONFIG_VISUAL, encoding="utf-8") as f:
+            v = validar_vista(json.load(f))
+        if v is not None:
+            return v
+    except (OSError, ValueError):
+        pass
+    return dict(VISTA_PADRAO)
+
+
+def orientar(a, vw):
+    """Aplica rotação horária (graus) e espelhamentos, nessa ordem."""
+    b = np.rot90(a, k=-((vw["rot"] // 90) % 4))
+    if vw["fh"]:
+        b = b[:, ::-1]
+    if vw["fv"]:
+        b = b[::-1, :]
+    return np.ascontiguousarray(b)
+
+
+def _ponto(d, fx, fy):
+    """Mediana (sem zeros) numa janela ao redor do ponto (fração da imagem)."""
+    if d is None:
+        return None, None, None
+    h, w = d.shape
+    x = min(max(int(fx * (w - 1)), 0), w - 1)
+    y = min(max(int(fy * (h - 1)), 0), h - 1)
+    win = d[max(0, y - PONTO_RAIO):y + PONTO_RAIO + 1,
+            max(0, x - PONTO_RAIO):x + PONTO_RAIO + 1]
+    v = win[np.isfinite(win) & (win > 0)]
+    mm = float(np.median(v)) if v.size else None
+    return mm, x, y
+
+
+def _processo_camera(conn, max_range):
+    """Processo dono da câmera. Só captura e envia cada quadro pelo pipe."""
+    cam = ac.ArducamCamera()
+    ret = cam.open(ac.Connection.CSI, 0)
+    if ret != 0:
+        conn.send(("erro", f"falha ao abrir a câmera (código {ret})"))
+        return
+    ret = cam.start(ac.FrameType.DEPTH)
+    if ret != 0:
+        cam.close()
+        conn.send(("erro", f"falha ao iniciar o stream de profundidade (código {ret})"))
+        return
+    cam.setControl(ac.Control.RANGE, max_range)
+    alcance = cam.getControl(ac.Control.RANGE) or max_range
+    conn.send(("ok", alcance))
+    try:
+        while True:
+            frame = cam.requestFrame(2000)
+            if frame is None or not isinstance(frame, ac.DepthData):
+                continue
+            ts = time.time()
+            # copia os buffers antes de devolver o quadro ao SDK
+            depth = np.array(frame.depth_data, dtype=np.float32, copy=True)
+            c = getattr(frame, "confidence_data", None)
+            conf = None if c is None else np.array(c, dtype="<f4", copy=True)
+            cam.releaseFrame(frame)
+            h, w = depth.shape
+            dep16 = np.clip(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0),
+                            0, 65535).astype("<u2")
+            corpo = HDR.pack(ts, h, w, 1 if conf is not None else 0) + dep16.tobytes()
+            if conf is not None:
+                corpo += conf.tobytes()
+            conn.send_bytes(corpo)
+    except (EOFError, OSError, KeyboardInterrupt):
+        pass  # processo principal fechou o pipe ou pediu para encerrar
+    finally:
+        try:
+            cam.stop()
+            cam.close()
+        except Exception:
+            pass
+
+
 class TofCamera:
-    """Dona da câmera. Uma thread captura; outra grava em disco; o HTTP só lê o estado."""
+    """Dona da câmera (num processo próprio), da visualização e da gravação."""
 
     def __init__(self, max_range, out_dir, save_png=False):
         self.out_dir = out_dir
@@ -65,16 +183,21 @@ class TofCamera:
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
 
-        self.cam = ac.ArducamCamera()
-        ret = self.cam.open(ac.Connection.CSI, 0)
-        if ret != 0:
-            raise RuntimeError(f"falha ao abrir a câmera (código {ret})")
-        ret = self.cam.start(ac.FrameType.DEPTH)
-        if ret != 0:
-            self.cam.close()
-            raise RuntimeError(f"falha ao iniciar o stream de profundidade (código {ret})")
-        self.cam.setControl(ac.Control.RANGE, max_range)
-        self.range = self.cam.getControl(ac.Control.RANGE) or max_range
+        ctx = mp.get_context("spawn")  # processo limpo, sem herdar threads do servidor
+        self.pipe_recv, pipe_send = ctx.Pipe(duplex=False)
+        self.proc = ctx.Process(target=_processo_camera, args=(pipe_send, max_range), daemon=True)
+        self.proc.start()
+        pipe_send.close()
+        estado, valor = self.pipe_recv.recv()
+        if estado == "erro":
+            self.proc.join(timeout=5)
+            raise RuntimeError(valor)
+        self.range = valor
+
+        self.view = ler_vista()          # orientação e filtro temporal (só visualização)
+        self.hist = deque(maxlen=HIST_MAX)  # últimos quadros, para a média temporal
+        self.ref = None                  # piso vazio (quadro já orientado) para presença
+        self._cache = None               # último quadro processado para a visualização
 
         self.preview_jpg = None
         self.preview_seq = 0
@@ -108,31 +231,60 @@ class TofCamera:
         ok, png = cv2.imencode(".png", bar)
         return png.tobytes() if ok else b""
 
-    # ---------- captura (thread única) ----------
+    def _quadro_vista(self):
+        """Quadro para visualização: média temporal e orientação aplicadas.
+
+        Devolve (array, configuração) ou (None, None). Não altera o quadro bruto.
+        """
+        with self.lock:
+            if not self.hist:
+                return None, None
+            vw = dict(self.view)
+            n = vw["filtro"]
+            frames = list(self.hist)[-n:]
+            key = (self.frames_total, n, vw["rot"], vw["fh"], vw["fv"])
+            if self._cache is not None and self._cache[0] == key:
+                return self._cache[1], vw
+        if n == 1:
+            base = frames[-1]
+        else:
+            st = np.stack(frames).astype(np.float32)
+            st[st <= 0] = np.nan  # zero = sem leitura; não entra na mediana
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # pixel sem nenhuma leitura gera aviso
+                base = np.nan_to_num(np.nanmedian(st, axis=0), nan=0.0)
+        out = orientar(base, vw)
+        with self.lock:
+            self._cache = (key, out)
+        return out, vw
+
+    # ---------- recepção de quadros (thread única) ----------
 
     def _loop(self):
         fps_t0 = time.time()
         fps_n = 0
         last_prev = 0.0
         while self.running:
-            frame = self.cam.requestFrame(2000)
-            if frame is None or not isinstance(frame, ac.DepthData):
-                continue
-            ts = time.time()
-            # copia os buffers antes de devolver o quadro ao SDK
-            depth = np.array(frame.depth_data, dtype=np.float32, copy=True)
+            try:
+                data = self.pipe_recv.recv_bytes()   # libera o GIL enquanto espera
+            except (EOFError, OSError):
+                self._camera_parou()
+                break
+            ts, h, w, tem_conf = HDR.unpack_from(data, 0)
+            n = h * w
+            corpo = memoryview(data)
+            off = HDR.size
+            dep_b = corpo[off:off + 2 * n]
+            off += 2 * n
+            conf_b = corpo[off:off + 4 * n] if tem_conf else None
+            depth = np.frombuffer(dep_b, dtype="<u2").reshape(h, w).astype(np.float32)
+
             with self.lock:
                 rec = self.rec
                 stop = self.stop_flag
                 viewing = (ts - self.viewer_seen) < VIEWER_TIMEOUT
-            conf = None
-            if rec is not None and not stop:
-                c = getattr(frame, "confidence_data", None)
-                conf = None if c is None else np.array(c, copy=True)
-            self.cam.releaseFrame(frame)
-
-            with self.lock:
                 self.depth_last = depth
+                self.hist.append(depth)
                 self.last_ts = ts
                 self.frames_total += 1
             fps_n += 1
@@ -142,26 +294,33 @@ class TofCamera:
                 fps_n, fps_t0 = 0, ts
 
             if viewing and ts - last_prev >= 1.0 / PREVIEW_FPS:
-                ok, jpg = cv2.imencode(".jpg", self._colorize(depth),
-                                       [cv2.IMWRITE_JPEG_QUALITY, 80])
-                if ok:
-                    with self.cond:
-                        self.preview_jpg = jpg.tobytes()
-                        self.preview_seq += 1
-                        self.cond.notify_all()
+                vista, _ = self._quadro_vista()
+                if vista is not None:
+                    ok, jpg = cv2.imencode(".jpg", self._colorize(vista),
+                                           [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    if ok:
+                        with self.cond:
+                            self.preview_jpg = jpg.tobytes()
+                            self.preview_seq += 1
+                            self.cond.notify_all()
                 last_prev = ts
 
             if rec is not None:
                 if stop:
                     self._end(rec)
                 else:
-                    self._queue_frame(rec, ts, depth, conf)
+                    self._queue_frame(rec, ts, (h, w), dep_b, conf_b)
 
-    def _queue_frame(self, rec, ts, depth, conf):
+    def _camera_parou(self):
+        print("câmera parou: o processo da câmera não responde mais", flush=True)
+        with self.lock:
+            self.fps = 0.0
+
+    def _queue_frame(self, rec, ts, forma, dep_b, conf_b):
         with self.lock:
             i = rec["count"]
         try:
-            self.write_q.put_nowait(("frame", rec, i, ts, depth, conf))
+            self.write_q.put_nowait(("frame", rec, i, ts, forma, dep_b, conf_b))
         except queue.Full:
             with self.lock:
                 rec["perdidos"] += 1
@@ -173,7 +332,7 @@ class TofCamera:
             self._end(rec)
 
     def _end(self, rec):
-        """Encerra a gravação na captura; a thread de gravação fecha o sessao.json depois."""
+        """Encerra a gravação na captura; a thread de gravação fecha os arquivos depois."""
         with self.lock:
             if self.rec is rec:
                 self.rec = None
@@ -191,21 +350,30 @@ class TofCamera:
             if kind == "fim":
                 self._finish(job[1])
                 continue
-            _, rec, i, ts, depth, conf = job
+            _, rec, i, ts, (h, w), dep_b, conf_b = job
             with self.lock:
                 if rec["erro"]:
                     continue
-            base = os.path.join(rec["dir"], f"frame_{i:05d}")
             try:
-                np.save(base + "_depth.npy", depth)   # valor bruto do SDK
-                if conf is not None:
-                    np.save(base + "_conf.npy", conf)
+                # um arquivo sequencial por sessão: no SD card, criar um arquivo por
+                # quadro é lento. Os bytes já vêm prontos do processo da câmera.
+                if rec["fdep"] is None:
+                    rec["forma"] = [h, w]
+                    rec["fdep"] = open(os.path.join(rec["dir"], ARQ_PROF), "wb")
+                    if conf_b is not None:
+                        rec["fconf"] = open(os.path.join(rec["dir"], ARQ_CONF), "wb")
+                rec["fdep"].write(dep_b)
+                if rec["fconf"] is not None:
+                    rec["fconf"].write(conf_b if conf_b is not None
+                                       else bytes(4 * h * w))
                 if self.save_png:
-                    cv2.imwrite(base + "_depth.png", self._colorize(depth))
+                    prof = np.frombuffer(dep_b, dtype="<u2").reshape(h, w).astype(np.float32)
+                    cv2.imwrite(os.path.join(rec["dir"], f"frame_{i:05d}.png"),
+                                self._colorize(prof))
             except OSError as e:
                 self._fail(rec, f"erro ao gravar: {e}")
                 continue
-            rec["frames"].append({"indice": i, "t": ts, "arquivo": os.path.basename(base)})
+            rec["frames"].append({"indice": i, "t": ts})
             with self.lock:
                 rec["salvos"] = len(rec["frames"])
             if (i + 1) % DISK_CHECK_EVERY == 0 and \
@@ -221,9 +389,21 @@ class TofCamera:
         print(motivo, flush=True)
 
     def _finish(self, rec):
+        for chave in ("fdep", "fconf"):
+            fh = rec[chave]
+            if fh is None:
+                continue
+            try:
+                fh.flush()
+                os.fsync(fh.fileno())
+                fh.close()
+            except OSError as e:
+                print("erro ao fechar arquivo da sessão:", e, flush=True)
+            rec[chave] = None
         with self.lock:
             perdidos = rec["perdidos"]
             erro = rec["erro"]
+        forma = rec["forma"]
         meta = {
             "sessao": rec["name"],
             "alcance": self.range,
@@ -233,6 +413,13 @@ class TofCamera:
             "quadros_max": rec["max"],
             "quadros_perdidos": perdidos,
             "erro": erro,
+            # arquivos binários sequenciais: o quadro k começa em k * h * w * itemsize
+            "profundidade": {"arquivo": ARQ_PROF, "dtype": "uint16", "unidade": "mm",
+                             "forma": forma,
+                             "obs": "quadro bruto do sensor, sem orientação nem média"},
+            "confianca": ({"arquivo": ARQ_CONF, "dtype": "float32", "forma": forma}
+                          if forma and os.path.exists(os.path.join(rec["dir"], ARQ_CONF))
+                          else None),
             "frames": rec["frames"],
         }
         try:
@@ -240,6 +427,41 @@ class TofCamera:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
         except OSError as e:
             print("erro ao gravar sessao.json:", e, flush=True)
+
+    # ---------- visualização: orientação, média, referência ----------
+
+    def get_view(self):
+        with self.lock:
+            return dict(self.view)
+
+    def set_view(self, novo):
+        with self.lock:
+            self.view = dict(novo)
+            self.ref = None      # piso vazio fica preso à orientação em que foi tirado
+            self._cache = None
+        try:
+            with open(CONFIG_VISUAL, "w", encoding="utf-8") as f:
+                json.dump(novo, f, indent=2)
+        except OSError as e:
+            print("erro ao salvar visual.json:", e, flush=True)
+
+    def referencia(self):
+        d, _ = self._quadro_vista()
+        if d is None:
+            raise RuntimeError("ainda sem quadro")
+        with self.lock:
+            self.ref = d.copy()
+
+    def _presenca(self, d):
+        with self.lock:
+            ref = self.ref
+        if d is None or ref is None or ref.shape != d.shape:
+            return None
+        valid = (d > 0) & (ref > 0)
+        if not valid.any():
+            return None
+        frac = float(np.mean(d[valid] < ref[valid] - PRESENCA_DIF_MM))
+        return {"fracao": round(frac, 4), "ativo": frac >= PRESENCA_FRAC}
 
     # ---------- comandos (chamados pelo servidor HTTP) ----------
 
@@ -266,6 +488,9 @@ class TofCamera:
                 "frames": [],    # só a thread de gravação mexe aqui
                 "started": time.time(),
                 "erro": None,
+                "fdep": None,    # arquivos da sessão, abertos pela thread de gravação
+                "fconf": None,
+                "forma": None,
             }
             self.stop_flag = False
             return self.rec["name"]
@@ -277,50 +502,40 @@ class TofCamera:
             self.stop_flag = True
             return self.rec["name"]
 
-    def _point_locked(self, fx, fy):
-        """Mediana (sem zeros) numa janela ao redor do ponto (fração da imagem)."""
-        d = self.depth_last
-        if d is None:
-            return None, None, None
-        h, w = d.shape[:2]
-        x = min(max(int(fx * (w - 1)), 0), w - 1)
-        y = min(max(int(fy * (h - 1)), 0), h - 1)
-        win = d[max(0, y - PONTO_RAIO):y + PONTO_RAIO + 1,
-                max(0, x - PONTO_RAIO):x + PONTO_RAIO + 1]
-        v = win[np.isfinite(win) & (win > 0)]
-        mm = float(np.median(v)) if v.size else None
-        return mm, x, y
+    def point(self, fx, fy):
+        d, _ = self._quadro_vista()
+        mm, x, y = _ponto(d, fx, fy)
+        return {"mm": mm, "x": x, "y": y,
+                "resolucao": None if d is None else list(d.shape[::-1])}
 
     def nuvem(self, passo=2):
-        """Profundidade em uint16 (mm), subamostrada, e intrínsecas aproximadas (em resolução cheia)."""
-        with self.lock:
-            full = self.depth_last  # array novo a cada quadro; não é alterado
-        if full is None:
+        """Profundidade em uint16 (mm), já orientada e subamostrada, com intrínsecas aproximadas."""
+        d, vw = self._quadro_vista()
+        if d is None:
             return None, None
-        h, w = full.shape
-        sub = np.nan_to_num(full[::passo, ::passo], nan=0.0, posinf=0.0, neginf=0.0)
+        h, w = d.shape
+        sub = np.nan_to_num(d[::passo, ::passo], nan=0.0, posinf=0.0, neginf=0.0)
         sub = np.clip(sub, 0, 65535).astype("<u2")
+        girado = vw["rot"] in (90, 270)  # horizontal da imagem passa a ser o vertical do sensor
+        fov_h = FOV_V_DEG if girado else FOV_H_DEG
+        fov_v = FOV_H_DEG if girado else FOV_V_DEG
         info = {
             "largura": int(sub.shape[1]),
             "altura": int(sub.shape[0]),
             "passo": passo,
-            "fx": (w / 2) / math.tan(math.radians(FOV_H_DEG / 2)),
-            "fy": (h / 2) / math.tan(math.radians(FOV_V_DEG / 2)),
+            "fx": (w / 2) / math.tan(math.radians(fov_h / 2)),
+            "fy": (h / 2) / math.tan(math.radians(fov_v / 2)),
             "cx": (w - 1) / 2,
             "cy": (h - 1) / 2,
         }
         return info, sub.tobytes()
 
-    def point(self, fx, fy):
-        with self.lock:
-            mm, x, y = self._point_locked(fx, fy)
-            res = None if self.depth_last is None else list(self.depth_last.shape[::-1])
-        return {"mm": mm, "x": x, "y": y, "resolucao": res}
-
     def status(self):
+        d, vw = self._quadro_vista()
+        mm, _, _ = _ponto(d, 0.5, 0.5)
+        presenca = self._presenca(d)
         with self.lock:
             rec = self.rec
-            mm, _, _ = self._point_locked(0.5, 0.5)
             g = None
             if rec is not None:
                 g = {
@@ -339,6 +554,9 @@ class TofCamera:
                 "centro_mm": mm,
                 "fila": self.write_q.qsize(),
                 "gravando": g,
+                "config": dict(self.view),
+                "referencia": self.ref is not None,
+                "presenca": presenca,
             }
 
     def sessions(self):
@@ -376,6 +594,8 @@ class TofCamera:
 
     def close(self):
         self.running = False
+        self.proc.terminate()
+        self.proc.join(timeout=5)
         self.thread.join(timeout=5)
         with self.lock:
             rec = self.rec
@@ -383,8 +603,6 @@ class TofCamera:
             self._end(rec)
         self.write_q.put(("sair",))
         self.writer.join(timeout=60)
-        self.cam.stop()
-        self.cam.close()
 
 
 # ---------- HTTP ----------
@@ -453,7 +671,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
+        q = parse_qs(url.query)
         try:
             if path == "/api/foto":
                 return self._json({"sessao": self.cam.start(max_frames=1)})
@@ -461,6 +681,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"sessao": self.cam.start()})
             if path == "/api/gravar/parar":
                 return self._json({"sessao": self.cam.stop()})
+            if path == "/api/referencia":
+                self.cam.referencia()
+                return self._json({"ok": True})
+            if path == "/api/config":
+                novo = self.cam.get_view()
+                try:
+                    if "rot" in q:
+                        novo["rot"] = int(q["rot"][0])
+                    if "filtro" in q:
+                        novo["filtro"] = int(q["filtro"][0])
+                except ValueError:
+                    return self._json({"erro": "parâmetro inválido"}, 400)
+                for k in ("fh", "fv"):
+                    if k in q:
+                        novo[k] = q[k][0] in ("1", "true", "on")
+                v = validar_vista(novo)
+                if v is None:
+                    return self._json({"erro": "orientação ou filtro inválido"}, 400)
+                self.cam.set_view(v)
+                return self._json(v)
         except RuntimeError as e:
             return self._json({"erro": str(e)}, 409)
         self.send_error(404)
@@ -511,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
             ).encode("utf-8")
             return self._send(body, "text/html; charset=utf-8")
         ctype = CTYPES.get(os.path.splitext(p)[1].lower(), "application/octet-stream")
-        # envia em blocos: arquivos .npy podem ser grandes e a RAM do Pi é pequena
+        # envia em blocos: arquivos grandes não devem ser carregados inteiros na RAM do Pi
         with open(p, "rb") as f:
             self._headers(ctype, os.path.getsize(p))
             shutil.copyfileobj(f, self.wfile)
@@ -546,4 +786,11 @@ def main():
 
 
 if __name__ == "__main__":
+    import signal
+
+    def _encerra(_sig, _frame):
+        raise KeyboardInterrupt  # SIGTERM segue o mesmo caminho do Ctrl+C: fecha a câmera
+
+    signal.signal(signal.SIGTERM, _encerra)
+    mp.freeze_support()
     main()

@@ -56,7 +56,6 @@
   .marca::before { left: 10px; top: 0; width: 2px; height: 22px; }
   .marca::after  { top: 10px; left: 0; height: 2px; width: 22px; }
 
-  .nuvemwrap { }
   #nuv {
     display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
     background: #000; border-radius: 6px; touch-action: none; cursor: grab;
@@ -64,8 +63,14 @@
   #nuv:active { cursor: grabbing; }
   .nuv-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; font-size: .85rem; color: var(--sub); }
   .nuv-ctrl label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-  .nuv-ctrl button { padding: 6px 12px; font-size: .85rem; background: var(--borda); color: var(--txt); border-radius: 6px; font-weight: 600; }
   .nuv-ctrl #nuv-info { font-variant-numeric: tabular-nums; margin-left: auto; }
+
+  .vista-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: .85rem; color: var(--sub); }
+  .vista-ctrl .ori { margin-left: auto; font-variant-numeric: tabular-nums; }
+  select {
+    background: var(--bg); color: var(--txt); border: 1px solid var(--borda);
+    border-radius: 6px; padding: 5px 8px; font-size: .85rem;
+  }
 
   .legenda { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 10px; font-size: .8rem; color: var(--sub); font-variant-numeric: tabular-nums; }
   .legenda img { width: 100%; height: 14px; border-radius: 3px; image-rendering: pixelated; }
@@ -79,8 +84,9 @@
     padding: 12px 8px; font-size: .95rem; font-weight: 600; border: 0; border-radius: 8px;
     cursor: pointer; color: #fff; min-width: 0;
   }
+  button.sec { padding: 7px 12px; font-size: .85rem; background: var(--borda); color: var(--txt); }
   button:disabled { opacity: .35; cursor: default; }
-  button:focus-visible, .tab:focus-visible, label:focus-within { outline: 3px solid var(--ambar); outline-offset: 2px; }
+  button:focus-visible, .tab:focus-visible, select:focus-visible, label:focus-within { outline: 3px solid var(--ambar); outline-offset: 2px; }
   #foto { background: var(--azul); }
   #ini  { background: var(--verde); }
   #par  { background: var(--verm); }
@@ -88,6 +94,11 @@
   .rec .bola { color: var(--verm); animation: pisca 1s steps(2, start) infinite; }
   @keyframes pisca { to { visibility: hidden; } }
   #msg { min-height: 1.3em; margin: 10px 0 0; color: var(--ambar); font-size: .9rem; overflow-wrap: anywhere; }
+
+  .presenca { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--borda); }
+  .presenca p { margin: 6px 0; font-size: .9rem; color: var(--sub); }
+  .presenca #pres { font-weight: 600; color: var(--txt); }
+  .presenca #pres.ativo { color: var(--ambar); }
 
   dl.stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 14px 0 0; font-size: .9rem; }
   dl.stats dt { color: var(--sub); }
@@ -126,14 +137,29 @@
       <div class="marca" id="marca" hidden></div>
     </div>
 
-    <div class="nuvemwrap" id="nuvemwrap" hidden>
+    <div id="nuvemwrap" hidden>
       <canvas id="nuv" aria-label="nuvem de pontos 3D da cena"></canvas>
       <div class="nuv-ctrl">
         <label><input type="checkbox" id="auto"> girar sozinho</label>
-        <button id="reset" type="button">vista inicial</button>
+        <button class="sec" id="reset" type="button">vista inicial</button>
         <span id="nuv-info"></span>
       </div>
       <p class="dica">Arraste para girar, roda do mouse (ou pinça) para aproximar. Cor: vermelho = mais perto, azul = mais longe.</p>
+    </div>
+
+    <div class="vista-ctrl">
+      <button class="sec" id="gira" type="button">↻ girar 90°</button>
+      <button class="sec" id="esp-h" type="button">espelhar ↔</button>
+      <button class="sec" id="esp-v" type="button">espelhar ↕</button>
+      <label>média de
+        <select id="filtro" aria-label="média temporal de quadros">
+          <option value="1">1 quadro</option>
+          <option value="3">3 quadros</option>
+          <option value="5">5 quadros</option>
+          <option value="9">9 quadros</option>
+        </select>
+      </label>
+      <span class="ori" id="ori-txt"></span>
     </div>
 
     <div class="legenda" id="legenda">
@@ -161,6 +187,14 @@
     </div>
     <p id="msg" role="status" aria-live="polite"></p>
 
+    <div class="presenca">
+      <h2>Presença</h2>
+      <p>Com a cena vazia, defina o piso como referência (use média de 5 ou mais quadros). Um objeto mais perto que o piso conta como presença.</p>
+      <p><span id="ref-txt">referência: não definida</span></p>
+      <p><span id="pres">—</span></p>
+      <button class="sec" id="ref" type="button">definir piso vazio</button>
+    </div>
+
     <h2 style="margin-top:18px">Estado</h2>
     <dl class="stats">
       <dt>quadros recebidos</dt><dd id="s-rec">—</dd>
@@ -168,7 +202,7 @@
       <dt>fila para o disco</dt><dd id="s-fila">—</dd>
       <dt>pontos na nuvem</dt><dd id="s-pts">—</dd>
     </dl>
-    <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida). Campo de visão usado para a nuvem é aproximado.</p>
+    <p class="nota">Unidade da profundidade: mm (ainda a confirmar com um objeto de distância conhecida). Campo de visão usado para a nuvem é aproximado. As gravações guardam sempre o quadro bruto do sensor, sem orientação nem média.</p>
   </section>
 
   <section class="card ses">
@@ -206,6 +240,8 @@ async function getJSON(url, opts) {
 
 // ---------- estado e canal ----------
 
+let configAtual = null;
+
 async function atualizaStatus() {
   try {
     const s = await getJSON("/api/status");
@@ -218,6 +254,25 @@ async function atualizaStatus() {
     $("s-rec").textContent = s.quadros_recebidos;
     $("s-fps").textContent = s.fps.toFixed(1);
     $("s-fila").textContent = s.fila;
+
+    // orientação e filtro vêm do servidor (valem para todos os navegadores)
+    configAtual = s.config;
+    const c = s.config;
+    $("ori-txt").textContent = c.rot + "°" + (c.fh ? " · espelhado ↔" : "") + (c.fv ? " · espelhado ↕" : "");
+    if (document.activeElement !== $("filtro")) $("filtro").value = String(c.filtro);
+
+    // presença
+    $("ref-txt").textContent = s.referencia ? "referência: piso definido" : "referência: não definida";
+    const p = s.presenca;
+    const pres = $("pres");
+    if (p == null) {
+      pres.textContent = s.referencia ? "presença: aguardando quadro" : "presença: —";
+      pres.className = "";
+    } else {
+      const pct = Math.round(p.fracao * 100);
+      pres.textContent = p.ativo ? "objeto detectado (" + pct + "% da cena)" : "cena vazia (" + pct + "% da cena)";
+      pres.className = p.ativo ? "ativo" : "";
+    }
 
     const g = s.gravando;
     $("rec").hidden = !g;
@@ -312,7 +367,40 @@ $("foto").onclick = () => acao("/api/foto", "Foto salva");
 $("ini").onclick  = () => acao("/api/gravar/iniciar", "Gravação iniciada");
 $("par").onclick  = () => acao("/api/gravar/parar", "Parando gravação");
 
-// medição: toque/clique na imagem -> distância mediana da região
+// ---------- orientação, média e referência ----------
+
+async function ajusta(params) {
+  msg("");
+  try {
+    await getJSON("/api/config?" + new URLSearchParams(params), { method: "POST" });
+  } catch (e) {
+    msg("Erro: " + e.message);
+  }
+  await atualizaStatus();
+  if (NV.ativa) baixaNuvem();
+}
+
+$("gira").onclick = () => {
+  const r = configAtual ? (configAtual.rot + 90) % 360 : 0;
+  ajusta({ rot: r });
+};
+$("esp-h").onclick = () => ajusta({ fh: configAtual && configAtual.fh ? 0 : 1 });
+$("esp-v").onclick = () => ajusta({ fv: configAtual && configAtual.fv ? 0 : 1 });
+$("filtro").onchange = (ev) => ajusta({ filtro: ev.target.value });
+
+$("ref").onclick = async () => {
+  msg("");
+  try {
+    await getJSON("/api/referencia", { method: "POST" });
+    msg("Piso vazio registrado. Um objeto mais perto que ele será detectado.");
+  } catch (e) {
+    msg("Erro: " + e.message);
+  }
+  atualizaStatus();
+};
+
+// ---------- medição por toque na imagem ----------
+
 $("wrap").addEventListener("click", async (ev) => {
   const img = $("prev");
   const r = img.getBoundingClientRect();
@@ -338,8 +426,9 @@ $("prev").onerror = () => {
 };
 
 // ---------- nuvem de pontos ----------
-// A profundidade chega como uint16 (mm), subamostrada. O navegador converte em 3D
-// com as intrínsecas aproximadas que o servidor envia, e desenha num canvas puro.
+// A profundidade chega como uint16 (mm), já orientada pelo servidor, e subamostrada.
+// O navegador converte em 3D com as intrínsecas aproximadas que o servidor envia,
+// e desenha num canvas puro (sem biblioteca externa).
 
 const NV = {
   ativa: false, busy: false, frame: 0,
@@ -379,7 +468,8 @@ function atualizaPontos(info, buf) {
   NV.n = n;
   NV.xyz = new Float32Array(n * 3);
   NV.zz = new Float32Array(n);
-  if (!n) { NV.info = info; return; }
+  NV.info = info;
+  if (!n) return;
   // centraliza a nuvem na média
   let mx = 0, my = 0, mz = 0;
   for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; mz += zs[i]; }
@@ -393,7 +483,6 @@ function atualizaPontos(info, buf) {
     if (d > R) R = d;
   }
   NV.zmin = zmin; NV.zmax = zmax > zmin ? zmax : zmin + 1; NV.R = R;
-  NV.info = info;
   $("s-pts").textContent = n.toLocaleString("pt-BR");
 }
 
