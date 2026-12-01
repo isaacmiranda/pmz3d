@@ -193,6 +193,9 @@
       <p><span id="ref-txt">referência: não definida</span></p>
       <p><span id="pres">—</span></p>
       <button class="sec" id="ref" type="button">definir piso vazio</button>
+      <p style="margin-top:14px"><label><input type="checkbox" id="gat"> gravação automática quando houver presença</label></p>
+      <p class="dica" id="gat-txt">gatilho desligado</p>
+      <p class="dica">Com o gatilho ligado, cada passagem vira uma sessão: começa 1,5 s antes da presença e termina 2 s depois que ela sai.</p>
     </div>
 
     <h2 style="margin-top:18px">Estado</h2>
@@ -273,6 +276,12 @@ async function atualizaStatus() {
       pres.textContent = p.ativo ? "objeto detectado (" + pct + "% da cena)" : "cena vazia (" + pct + "% da cena)";
       pres.className = p.ativo ? "ativo" : "";
     }
+
+    const gt = s.gatilho;
+    $("gat").checked = gt.automatico;
+    $("gat-txt").textContent = gt.automatico
+      ? "estado: " + gt.estado + (gt.sessao_auto ? " · sessão " + gt.sessao_auto : "")
+      : "gatilho desligado";
 
     const g = s.gravando;
     $("rec").hidden = !g;
@@ -387,6 +396,19 @@ $("gira").onclick = () => {
 $("esp-h").onclick = () => ajusta({ fh: configAtual && configAtual.fh ? 0 : 1 });
 $("esp-v").onclick = () => ajusta({ fv: configAtual && configAtual.fv ? 0 : 1 });
 $("filtro").onchange = (ev) => ajusta({ filtro: ev.target.value });
+
+$("gat").onchange = async (ev) => {
+  const ligar = ev.target.checked;
+  msg("");
+  try {
+    await getJSON("/api/gatilho?ativo=" + (ligar ? 1 : 0), { method: "POST" });
+    msg(ligar ? "Gatilho automático ligado." : "Gatilho automático desligado.");
+  } catch (e) {
+    ev.target.checked = false;
+    msg("Erro: " + e.message);
+  }
+  atualizaStatus();
+};
 
 $("ref").onclick = async () => {
   msg("");

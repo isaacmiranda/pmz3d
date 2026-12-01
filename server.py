@@ -67,6 +67,13 @@ FILTROS = (1, 3, 5, 9)
 HIST_MAX = max(FILTROS)
 PRESENCA_DIF_MM = 300   # objeto mais perto que o piso vazio por este valor conta como presença
 PRESENCA_FRAC = 0.05    # fração mínima de pixels para dizer "objeto detectado"
+# gatilho automático por presença (máquina de estados OCIOSO -> PASSAGEM -> OCIOSO)
+GATILHO_PASSO = 3       # avalia a presença a cada N quadros (~10 Hz a 30 fps)
+GATILHO_DEBOUNCE = 2    # avaliações seguidas com presença para abrir a passagem
+PRE_S = 1.5             # segundos gravados antes do gatilho (pré-registro em RAM)
+SAIDA_S = 2.0           # segundos sem presença para encerrar a passagem
+PASSAGEM_MAX_S = 60.0   # limite de segurança de uma passagem
+FPS_PRE = 30            # taxa usada para dimensionar o pré-registro
 
 # cabeçalho de cada quadro enviado pelo processo da câmera: instante, altura, largura, tem confiança
 HDR = struct.Struct("<dIIB")
@@ -210,6 +217,16 @@ class TofCamera:
         self.stop_flag = False   # pedido de parada da gravação atual
         self.write_q = queue.Queue(maxsize=QUEUE_MAX)
         self.legend_png = self._make_legend()
+        # gatilho: estado é mexido só pela thread de recepção; o HTTP lê e pede por flag
+        self.gatilho_auto = False
+        self.estado = "OCIOSO"
+        self.auto_rec = None
+        self.pre = deque(maxlen=int(PRE_S * FPS_PRE))  # últimos quadros, para o pré-registro
+        self._contador = 0
+        self._presente = False
+        self._presente_seq = 0
+        self._ult_presente = 0.0
+        self._inicio_passagem = 0.0
         self.running = True
         self.writer = threading.Thread(target=self._writer, daemon=True)
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -280,8 +297,6 @@ class TofCamera:
             depth = np.frombuffer(dep_b, dtype="<u2").reshape(h, w).astype(np.float32)
 
             with self.lock:
-                rec = self.rec
-                stop = self.stop_flag
                 viewing = (ts - self.viewer_seen) < VIEWER_TIMEOUT
                 self.depth_last = depth
                 self.hist.append(depth)
@@ -305,11 +320,88 @@ class TofCamera:
                             self.cond.notify_all()
                 last_prev = ts
 
+            self._gatilho(ts, data, h, w, tem_conf)
+
+            with self.lock:
+                rec = self.rec
+                stop = self.stop_flag
             if rec is not None:
                 if stop:
                     self._end(rec)
                 else:
                     self._queue_frame(rec, ts, (h, w), dep_b, conf_b)
+
+    # ---------- gatilho automático por presença ----------
+
+    def _gatilho(self, ts, data, h, w, tem_conf):
+        """OCIOSO -> PASSAGEM quando há presença estável; PASSAGEM -> OCIOSO sem presença."""
+        with self.lock:
+            auto_on = self.gatilho_auto
+        if not auto_on:
+            if self.auto_rec is not None:
+                self._fecha_auto()
+            self.estado = "OCIOSO"
+            self._presente = False
+            self._presente_seq = 0
+            self.pre.append((ts, data, h, w, tem_conf))
+            return
+
+        self._contador += 1
+        if self._contador % GATILHO_PASSO == 0:  # presença só é avaliada com o gatilho ligado
+            vista, _ = self._quadro_vista()
+            p = self._presenca(vista)
+            self._presente = bool(p and p["ativo"])
+            self._presente_seq = self._presente_seq + 1 if self._presente else 0
+
+        if self.estado == "OCIOSO":
+            if self._presente_seq >= GATILHO_DEBOUNCE and self._abre_auto(ts):
+                self.estado = "PASSAGEM"
+                self._ult_presente = ts
+                self._inicio_passagem = ts
+            else:
+                self.pre.append((ts, data, h, w, tem_conf))
+        else:
+            if self._presente:
+                self._ult_presente = ts
+            if ts - self._ult_presente > SAIDA_S or ts - self._inicio_passagem > PASSAGEM_MAX_S:
+                self._fecha_auto()
+                self.estado = "OCIOSO"
+
+    def _abre_auto(self, ts):
+        """Abre uma sessão automática e descarrega o pré-registro. Falso se não for possível."""
+        with self.lock:
+            if self.rec is not None:
+                return False  # gravação manual em curso: não abre outra
+        try:
+            self.start()
+        except RuntimeError as e:
+            print("gatilho: não abriu sessão:", e, flush=True)
+            return False
+        with self.lock:
+            self.auto_rec = self.rec
+            rec = self.rec
+        for t, data, h, w, tc in list(self.pre):
+            if ts - t <= PRE_S:
+                n = h * w
+                mv = memoryview(data)
+                dep_b = mv[HDR.size:HDR.size + 2 * n]
+                conf_b = mv[HDR.size + 2 * n:HDR.size + 6 * n] if tc else None
+                self._queue_frame(rec, t, (h, w), dep_b, conf_b)
+        self.pre.clear()
+        return True
+
+    def _fecha_auto(self):
+        with self.lock:
+            rec = self.auto_rec
+        self.auto_rec = None
+        if rec is not None:
+            self._end(rec)
+
+    def set_gatilho(self, ativo):
+        if ativo and self.ref is None:
+            raise RuntimeError("defina o piso vazio antes de ativar o gatilho automático")
+        with self.lock:
+            self.gatilho_auto = bool(ativo)
 
     def _camera_parou(self):
         print("câmera parou: o processo da câmera não responde mais", flush=True)
@@ -332,11 +424,14 @@ class TofCamera:
             self._end(rec)
 
     def _end(self, rec):
-        """Encerra a gravação na captura; a thread de gravação fecha os arquivos depois."""
+        """Encerra a gravação; a thread de gravação fecha os arquivos depois. Idempotente."""
         with self.lock:
+            if rec["fechado"]:
+                return
+            rec["fechado"] = True
             if self.rec is rec:
                 self.rec = None
-            self.stop_flag = False
+                self.stop_flag = False
         self.write_q.put(("fim", rec))
 
     # ---------- gravação em disco (thread separada) ----------
@@ -491,6 +586,7 @@ class TofCamera:
                 "fdep": None,    # arquivos da sessão, abertos pela thread de gravação
                 "fconf": None,
                 "forma": None,
+                "fechado": False,
             }
             self.stop_flag = False
             return self.rec["name"]
@@ -557,6 +653,11 @@ class TofCamera:
                 "config": dict(self.view),
                 "referencia": self.ref is not None,
                 "presenca": presenca,
+                "gatilho": {
+                    "automatico": self.gatilho_auto,
+                    "estado": self.estado,
+                    "sessao_auto": None if self.auto_rec is None else self.auto_rec["name"],
+                },
             }
 
     def sessions(self):
@@ -684,6 +785,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/referencia":
                 self.cam.referencia()
                 return self._json({"ok": True})
+            if path == "/api/gatilho":
+                ativo = q.get("ativo", ["0"])[0] in ("1", "true", "on")
+                self.cam.set_gatilho(ativo)
+                return self._json({"automatico": ativo})
             if path == "/api/config":
                 novo = self.cam.get_view()
                 try:
