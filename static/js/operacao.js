@@ -50,3 +50,20 @@ export function mostraGravacao(g) {
 export function mostraSemGravacao() {
   $("o-taxa").textContent = "sem gravação";
 }
+
+/**
+ * Quais botões de captura estão desabilitados. A câmera desligada bloqueia tudo que depende
+ * dela; com a câmera ligada, "Gravar" e "Parar" seguem o estado da gravação.
+ * Função pura: é testada sem o navegador.
+ */
+export function estadoBotoesCamera(ligada, gravando) {
+  const semCamera = !ligada;
+  return {
+    foto: semCamera || !!gravando,
+    ini: semCamera || !!gravando,
+    par: semCamera || !gravando || !!gravando.parando,
+    ref: semCamera,
+    "cal-area": semCamera,
+    "cal-go": semCamera,
+  };
+}

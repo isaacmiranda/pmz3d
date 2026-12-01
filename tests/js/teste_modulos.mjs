@@ -50,5 +50,18 @@ await new Promise((r) => setTimeout(r, 50));
 const ligados = ["foto", "ini", "par", "ref", "gira", "modo-exib", "cam"].filter(
   (id) => typeof (cache[id]?.onclick ?? cache[id]?.onchange) !== "function");
 if (ligados.length) erros.push("sem handler: " + ligados.join(", "));
+// regra dos botões de captura: depende da câmera e da gravação (função pura)
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { estadoBotoesCamera } = await import(
+  pathToFileURL(path.join(here, "../../static/js/operacao.js")).href);
+const semCamera = estadoBotoesCamera(false, null);
+if (!semCamera.ref || !semCamera.foto || !semCamera.par) erros.push("câmera desligada não bloqueou");
+const ligadaParada = estadoBotoesCamera(true, null);
+if (ligadaParada.ref || ligadaParada["cal-go"]) erros.push("câmera ligada deixou o piso vazio bloqueado");
+if (!ligadaParada.par) erros.push("Parar deveria estar bloqueado sem gravação");
+const gravando = estadoBotoesCamera(true, { parando: false });
+if (!gravando.ini || !gravando.foto || gravando.par) erros.push("gravando deveria bloquear Gravar e Foto e liberar Parar");
+const parando = estadoBotoesCamera(true, { parando: true });
+if (!parando.par) erros.push("com parada pedida, Parar deveria estar bloqueado");
 console.log(erros.length ? "ERROS:\n  " + erros.join("\n  ") : "ok: módulos carregam e handlers executam sem erro");
 process.exit(erros.length ? 1 : 0);

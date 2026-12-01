@@ -1,5 +1,5 @@
 // Estado da câmera, cabeçalho, passos da presença, sessões e ações de gravação.
-import { mostraGravacao, mostraOperacao, mostraSemGravacao } from "./operacao.js";
+import { estadoBotoesCamera, mostraGravacao, mostraOperacao, mostraSemGravacao } from "./operacao.js";
 import { modoAtual } from "./modo.js";
 import { $ } from "./util.js";
 
@@ -62,15 +62,15 @@ function atualizaCabecalho(s) {
 }
 
 /** Câmera desligada por padrão: sem ela, captura, calibração e gatilho ficam bloqueados. */
-const DEPENDEM_DA_CAMERA = ["foto", "ini", "par", "ref", "cal-area", "cal-go"];
-
-function atualizaCamera(ligada) {
+function atualizaCamera(ligada, gravando) {
   $("cam").textContent = ligada ? "Desligar câmera" : "Ligar câmera";
   $("cam").disabled = false;
   $("cam-estado").textContent = ligada
     ? "ligada: captura liberada."
     : "desligada: ligue para liberar foto, gravação e calibração.";
-  if (!ligada) for (const id of DEPENDEM_DA_CAMERA) $(id).disabled = true;
+  for (const [id, desabilitado] of Object.entries(estadoBotoesCamera(ligada, gravando))) {
+    $(id).disabled = desabilitado;
+  }
 }
 
 function atualizaPresenca(s) {
@@ -134,10 +134,7 @@ export async function atualizaStatus() {
     } else {
       mostraSemGravacao();
     }
-    $("ini").disabled = !!g;
-    $("foto").disabled = !!g;
-    $("par").disabled = !g || g.parando;
-    atualizaCamera(!!(s.camera && s.camera.ligada));
+    atualizaCamera(!!(s.camera && s.camera.ligada), g);
     mostraOperacao(s);
   } catch (e) {
     pill("p-con", "err", "sem conexão com o Raspberry");
