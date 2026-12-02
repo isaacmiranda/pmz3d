@@ -7,7 +7,8 @@ Revisado em 2026-12-01, último commit `de7e7b5`, branch `trabalho/ciclo-sem-rfi
 - **Verificação:** `bash tools/verifica.sh` → 240 testes Python, teste JS e lint, todos passando.
 - **Cobertura:** 77% (medido em 2026-12-01 com `coverage` num venv fora do repositório).
 - **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo ligada ao servidor mas **desligada** (`ESTEREO_HABILITADO = False`). Código do Pi está em `c6e11a8`; `de7e7b5` ainda não foi publicado no Pi.
-- **Próximo passo de maior valor, quando a câmera voltar:** trocar a fonte do Pi; depois confirmar `CAP_PROP_CONVERT_RGB = 0` e o `ESTEREO_DISPOSITIVO` (`v4l2-ctl --list-devices`), com `rejeitados` de `FonteJpegBruto` = 0 (bancada 4a). Depois medir tamanho do par e FPS (M-1, C-2).
+- **GXIVISION no Pi (2026-12-02):** câmera USB (`1bcf:c001`) em `/dev/video0`. Com MJPG + 2560x720 + `CONVERT_RGB=0`: 90 quadros JPEG válidos, 0 rejeitados, ~21 fps, ~530 kB por quadro. Fonte do Pi OK (`throttled=0x0`). `abre_captura_v4l2` e `ESTEREO_DISPOSITIVO` corrigidos no repositório (não publicados no Pi).
+- **Próximo passo:** deploy com autorização (`deploy/atualizar.sh`, com a câmera desligada por padrão), depois ligar `ESTEREO_HABILITADO` e medir tamanho real, perdas e `estereo_cortados` no Pi.
 - **Não fazer sem autorização:** alterar `ideia.md` (arquivo do usuário, não rastreado); commitar `CLAUDE.md`.
 
 **Status:** ✅ feito e testado na VM · 🟡 feito em parte · ⏳ depende do Raspberry · 🔧 depende de hardware · 🧑 depende de decisão ou de você · ⬜ não iniciado
@@ -41,7 +42,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | G-6 | Estéreo GXIVISION | 🟡 | P1 | `pmz3d/estereo.py` (separa lentes, defasagem), `pmz3d/estereo_arquivo.py` (formato B: registros JPEG com índice, recuperável após queda de energia), `pmz3d/estereo_gravacao.py` (grava durante a passagem): ✅. Ferramenta `tools/estereo.py` extrai PNG/JPEG por lente: ✅. **Não ligado à câmera**: falta a fonte real (⬜) e confirmar que o OpenCV entrega o JPEG bruto com `CAP_PROP_CONVERT_RGB=0` (🔧). |
 | G-7 | Sincronia entre sensores (≤ 20 ms, A-7) | 🟡 | P1 | Conferência dentro do estéreo: ✅. Entre sensores diferentes: 🔧. |
 | G-8 | Eventos simulados | ✅ | P1 | `pmz3d/simulador.py`, cinco cenários. |
-| G-12 | Fonte estéreo real (V4L2, JPEG bruto) | 🟡 | P1 | Ligada ao servidor atrás de `ESTEREO_HABILITADO = False` (`server.inicia_estereo`), com `abre_captura_v4l2` e validação SOI/EOI (quadros recusados ficam em `rejeitados`). Testada com dublês. Falta: confirmar `CAP_PROP_CONVERT_RGB=0` com a câmera e o `ESTEREO_DISPOSITIVO` no Pi. Se não funcionar, ler o dispositivo direto ou recodificar a 95. |
+| G-12 | Fonte estéreo real (V4L2, JPEG bruto) | 🟡 | P1 | Ligada ao servidor atrás de `ESTEREO_HABILITADO = False` (`server.inicia_estereo`), com `abre_captura_v4l2` e validação SOI/EOI (quadros recusados ficam em `rejeitados`). Testada com dublês. Confirmado no Pi (2026-12-02): MJPG + 2560x720 + `CONVERT_RGB=0` entrega JPEG válido (0 rejeitados), dispositivo `/dev/video0`. Falta: ligar `ESTEREO_HABILITADO` com autorização e medir o servidor com a gravação ligada. |
 | G-9 | Gatilho sem RFID e saída por tempo | ✅ | P0 | `SAIDA_CICLO_S` = 5 s, decidido. Testado com animal sem brinco. |
 | G-10 | Arduino | ✅ | P2 | Decidido: não usado no M1. |
 | G-11 | Alerta de sensor sem dados (O-5) | ✅ | P1 | `pmz3d/saude.py`, aparece no painel. Teste RFID: resposta sem tag conta como "vivo". |
@@ -51,7 +52,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | ID | Item | Status | Prio | Observação |
 |---|---|---|---|---|
 | C-1 | Pasta `Data/ID_EPC_hora` (decisão 15) | ⬜ | P1 | Hoje o gravador sempre usa `ID_UNKNOWN_<hora>` (`gravador.py`). Falta usar o EPC quando houver leitura. |
-| C-2 | Orçamento por passagem (≤ 100 MB, A-3) | ⏳ | P1 | Medir com dados reais no Pi. |
+| C-2 | Orçamento por passagem: **decidido 2026-12-02: ~300 MB** (antes 100 MB, A-3 de `ideia.md`) | 🟡 | P1 | Medido: ~530 kB/quadro a 2560x720, ~21 fps (~11 MB/s). 300 MB ≈ 27 s. Limite aplicado no código (`ESTEREO_LIMITE_PASSAGEM_MB = 300`, quadros além disso viram `estereo_cortados` no manifesto; testes ✅). Falta: publicar no Pi e medir. |
 | C-3 | Exportar `.mp4` no PC | ⬜ | P2 | Os JPEG originais são o formato de gravação (decisão C4). |
 | C-4 | `fsync` ao fechar arquivos | ✅ | P0 | `gravador._finaliza`. |
 | C-5 | SSD USB com cartão SD de reserva | 🟡 | P1 | Código e testes: ✅. Falta testar com SSD real no Pi (⏳). Ao conectar com o servidor já ligado, só é usado depois de reiniciar. |

@@ -30,6 +30,10 @@ class EscritorEstereo:
         self._pos = 0
         self._indice = []
 
+    @property
+    def bytes_gravados(self):
+        return self._pos
+
     def escreve(self, ts, jpg: bytes):
         """Anexa um quadro. Devolve a posição do registro no arquivo."""
         if self._f is None:

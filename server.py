@@ -128,7 +128,9 @@ def inicia_estereo(cam):
         print(f"estéreo: {erro}; gravação estéreo desligada", flush=True)
         return None
     fonte = FonteJpegBruto(captura, time.time)
-    gravacao = GravacaoEstereo(fonte, cam.gravador)
+    gravacao = GravacaoEstereo(
+        fonte, cam.gravador, limite_bytes=cfg.ESTEREO_LIMITE_PASSAGEM_MB * 1024 * 1024
+    )
     parar = threading.Event()
     thread = threading.Thread(
         target=lambda: print(

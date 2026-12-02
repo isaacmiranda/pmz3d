@@ -8,16 +8,18 @@ Enquanto houver uma passagem no gravador, cada quadro da fonte estéreo vai para
 confirmar na câmera que o OpenCV entrega o JPEG sem recodificar; ver docs/hardware.md.
 """
 
-from .estereo_arquivo import EscritorEstereo
+from .estereo_arquivo import TAM_CABECALHO, EscritorEstereo
 
 
 class GravacaoEstereo:
-    def __init__(self, fonte, gravador):
+    def __init__(self, fonte, gravador, limite_bytes=None):
         self.fonte = fonte
         self.gravador = gravador
+        self.limite_bytes = limite_bytes  # orçamento por passagem; None = sem limite
         self._rec = None
         self._escritor = None
         self.quadros = 0  # quadros gravados na passagem atual
+        self.cortados = 0  # quadros descartados por estourar o orçamento da passagem atual
 
     def passo(self):
         """Um ciclo: atualiza a passagem atual e grava o quadro disponível, se houver."""
@@ -30,12 +32,22 @@ class GravacaoEstereo:
             self._escritor = EscritorEstereo(rec["dir"])
             self._rec = rec
             self.quadros = 0
+            self.cortados = 0
         item = self.fonte()
         if item is not None:
             ts, jpg = item
+            if self._estoura(len(jpg)):
+                self.cortados += 1
+                rec["estereo_cortados"] = self.cortados
+                return
             self._escritor.escreve(ts, jpg)
             self.quadros += 1
             rec["estereo_quadros"] = self.quadros  # o manifesto da passagem registra a contagem
+
+    def _estoura(self, tam_jpeg):
+        if self.limite_bytes is None:
+            return False
+        return self._escritor.bytes_gravados + TAM_CABECALHO + tam_jpeg > self.limite_bytes
 
     def _fecha_atual(self):
         if self._escritor is not None:
@@ -52,7 +64,7 @@ EOI = b"\xff\xd9"  # fim de imagem JPEG
 
 
 class FonteJpegBruto:
-    """Lê o JPEG bruto da GXIVISION (CAP_PROP_CONVERT_RGB=0). NÃO VERIFICADO com a câmera.
+    """Lê o JPEG bruto da GXIVISION (CAP_PROP_CONVERT_RGB=0). Verificado no Pi: 0 rejeitados em 90 quadros.
 
     Só entrega quadros que começam com SOI e terminam com EOI. Se o backend recodificar ou
     devolver pixels crus, os quadros são recusados e contados em `rejeitados`: isso indica
@@ -76,10 +88,18 @@ class FonteJpegBruto:
 
 
 def abre_captura_v4l2(dispositivo):
-    """Abre a GXIVISION pelo V4L2 pedindo o JPEG sem recodificar. Só no Raspberry, com a câmera."""
+    """Abre a GXIVISION pelo V4L2 pedindo o JPEG sem recodificar. Só no Raspberry, com a câmera.
+
+    Testado no Pi: sem MJPG e 2560x720 o backend entrega pixels crus (480x640x2), não JPEG.
+    """
     import cv2
 
+    from pmz3d import config as cfg
+
     captura = cv2.VideoCapture(dispositivo, cv2.CAP_V4L2)
+    captura.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    captura.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.ESTEREO_LARGURA)
+    captura.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.ESTEREO_ALTURA)
     captura.set(cv2.CAP_PROP_CONVERT_RGB, 0)
     if not captura.isOpened():
         raise OSError(f"não abriu a câmera estéreo em {dispositivo}")

@@ -209,3 +209,45 @@ class InicioEstereoTest(unittest.TestCase):
         from pmz3d import config as cfg
 
         self.assertFalse(cfg.ESTEREO_HABILITADO)
+
+
+class GravacaoLimiteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_limite_por_passagem_corta_quadros_sem_fechar_a_passagem(self):
+        g = FakeGravador(self.tmp)
+        jpg = b"\xff\xd8" + b"x" * 100 + b"\xff\xd9"  # 104 bytes
+        tamanho_registro = ea.TAM_CABECALHO + len(jpg)
+        # cabe exatamente dois registros
+        fonte = FonteFake([(0.0, jpg), (0.1, jpg), (0.2, jpg), (0.3, jpg)])
+        gr = GravacaoEstereo(fonte, g, limite_bytes=2 * tamanho_registro)
+        gr.passo()  # sem passagem
+        g.abre("p1")
+        for _ in range(4):
+            gr.passo()
+        self.assertEqual(gr.quadros, 2)
+        self.assertEqual(gr.cortados, 2)
+        self.assertEqual(g.rec["estereo_cortados"], 2)
+        gr.passo()  # passagem continua aberta; sem quadro, nada muda
+        self.assertEqual(gr.cortados, 2)
+
+    def test_limite_reinicia_em_nova_passagem(self):
+        g = FakeGravador(self.tmp)
+        jpg = b"\xff\xd8" + b"x" * 100 + b"\xff\xd9"
+        tamanho_registro = ea.TAM_CABECALHO + len(jpg)
+        fonte = FonteFake([(0.0, jpg)] * 4)
+        gr = GravacaoEstereo(fonte, g, limite_bytes=tamanho_registro)
+        g.abre("p1")
+        gr.passo()  # grava 1 quadro (cabe no limite)
+        gr.passo()  # estoura: corta
+        self.assertEqual(gr.cortados, 1)
+        g.fecha()
+        gr.passo()  # fecha p1
+        g.abre("p2")
+        gr.passo()  # nova passagem: contagem zera e grava de novo
+        self.assertEqual(gr.quadros, 1)
+        self.assertEqual(gr.cortados, 0)

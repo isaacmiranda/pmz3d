@@ -105,8 +105,11 @@ RFID_ANTENA_GANHO_DBI = 5.0  # ganho da antena do FM-503 (dBi), decidido pelo us
 
 # grava o par estéreo nas passagens; desligado até validar o JPEG bruto (docs/estereo.md)
 ESTEREO_HABILITADO = False
-ESTEREO_DISPOSITIVO = "/dev/video1"  # PROPOSTO: confirmar em `v4l2-ctl --list-devices` no Pi
+# confirmado no Pi (/dev/video1 não tem formatos de vídeo)
+ESTEREO_DISPOSITIVO = "/dev/video0"
 ESTEREO_PERIODO_S = 1.0 / 30  # período de leitura da fonte (30 fps)
+# orçamento por passagem, decidido 2026-12-02; quadros além disso são cortados
+ESTEREO_LIMITE_PASSAGEM_MB = 300
 
 # ---------- LiDAR TOFSense (protocolo do pacote Waveshare TOF_Laser_Range_Sensor_demo) ----------
 
