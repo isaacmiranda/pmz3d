@@ -7,8 +7,8 @@ Revisado em 2026-12-01, último commit `de7e7b5`, branch `trabalho/ciclo-sem-rfi
 - **Verificação:** `bash tools/verifica.sh` → 240 testes Python, teste JS e lint, todos passando.
 - **Cobertura:** 77% (medido em 2026-12-01 com `coverage` num venv fora do repositório).
 - **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo ligada ao servidor mas **desligada** (`ESTEREO_HABILITADO = False`). Código do Pi está em `c6e11a8`; `de7e7b5` ainda não foi publicado no Pi.
-- **GXIVISION no Pi (2026-12-02):** câmera USB (`1bcf:c001`) em `/dev/video0`. Com MJPG + 2560x720 + `CONVERT_RGB=0`: 90 quadros JPEG válidos, 0 rejeitados, ~21 fps, ~530 kB por quadro. Fonte do Pi OK (`throttled=0x0`). `abre_captura_v4l2` e `ESTEREO_DISPOSITIVO` corrigidos no repositório (não publicados no Pi).
-- **Próximo passo:** deploy com autorização (`deploy/atualizar.sh`, com a câmera desligada por padrão), depois ligar `ESTEREO_HABILITADO` e medir tamanho real, perdas e `estereo_cortados` no Pi.
+- **GXIVISION no Pi (2026-12-02):** câmera USB (`1bcf:c001`, VNV). Caminho estável `/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0` (o `/dev/videoN` muda ao reconectar). Com MJPG + 2560x720 + `CONVERT_RGB=0`: 90 quadros JPEG válidos, 0 rejeitados, ~21 fps, ~530 kB por quadro. Fonte do Pi OK (`throttled=0x0`). Publicado no Pi (commit `a714a1d` + caminho estável). Ensaio ponta a ponta no Pi: gravação, índice, corte no limite e decodificação 2560×720 ✅. Gravação real a ~15 fps (o SD parece ser o gargalo; a leitura sozinha deu ~21 fps).
+- **Próximo passo:** `ESTEREO_HABILITADO` continua `False`. Ligar no cartão SD (1,4 GB livres) enche o disco em ~4 passagens de 300 MB. Ligar depois de montar o SSD (C-5). Nesse meio tempo, medir o SSD com gravação estéreo.
 - **Não fazer sem autorização:** alterar `ideia.md` (arquivo do usuário, não rastreado); commitar `CLAUDE.md`.
 
 **Status:** ✅ feito e testado na VM · 🟡 feito em parte · ⏳ depende do Raspberry · 🔧 depende de hardware · 🧑 depende de decisão ou de você · ⬜ não iniciado
@@ -52,7 +52,7 @@ Registro completo em `docs/ata_decisoes.md`. Ainda abertas:
 | ID | Item | Status | Prio | Observação |
 |---|---|---|---|---|
 | C-1 | Pasta `Data/ID_EPC_hora` (decisão 15) | ⬜ | P1 | Hoje o gravador sempre usa `ID_UNKNOWN_<hora>` (`gravador.py`). Falta usar o EPC quando houver leitura. |
-| C-2 | Orçamento por passagem: **decidido 2026-12-02: ~300 MB** (antes 100 MB, A-3 de `ideia.md`) | 🟡 | P1 | Medido: ~530 kB/quadro a 2560x720, ~21 fps (~11 MB/s). 300 MB ≈ 27 s. Limite aplicado no código (`ESTEREO_LIMITE_PASSAGEM_MB = 300`, quadros além disso viram `estereo_cortados` no manifesto; testes ✅). Falta: publicar no Pi e medir. |
+| C-2 | Orçamento por passagem: **decidido 2026-12-02: ~300 MB** (antes 100 MB, A-3 de `ideia.md`) | 🟡 | P1 | Medido: ~530 kB/quadro a 2560x720, ~21 fps (~11 MB/s). 300 MB ≈ 27 s. Limite aplicado e testado no Pi (`ESTEREO_LIMITE_PASSAGEM_MB = 300`; corte com 2 MB confirmado: arquivo fica abaixo do limite). Falta: medir passagem real. |
 | C-3 | Exportar `.mp4` no PC | ⬜ | P2 | Os JPEG originais são o formato de gravação (decisão C4). |
 | C-4 | `fsync` ao fechar arquivos | ✅ | P0 | `gravador._finaliza`. |
 | C-5 | SSD USB com cartão SD de reserva | 🟡 | P1 | Código e testes: ✅. Falta testar com SSD real no Pi (⏳). Ao conectar com o servidor já ligado, só é usado depois de reiniciar. |
