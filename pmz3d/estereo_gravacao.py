@@ -101,11 +101,6 @@ def abre_captura_v4l2(dispositivo):
     captura.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.ESTEREO_LARGURA)
     captura.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.ESTEREO_ALTURA)
     captura.set(cv2.CAP_PROP_CONVERT_RGB, 0)
-    if cfg.ESTEREO_EXPOSICAO is not None:
-        # manual: a automática reduz o fps (~15) e estoura a imagem (medido no Pi)
-        captura.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
-        captura.set(cv2.CAP_PROP_EXPOSURE, cfg.ESTEREO_EXPOSICAO)
-        captura.set(cv2.CAP_PROP_GAIN, cfg.ESTEREO_GANHO)
     if not captura.isOpened():
         raise OSError(f"não abriu a câmera estéreo em {dispositivo}")
     return captura
