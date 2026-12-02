@@ -251,3 +251,105 @@ class GravacaoLimiteTest(unittest.TestCase):
         gr.passo()  # nova passagem: contagem zera e grava de novo
         self.assertEqual(gr.quadros, 1)
         self.assertEqual(gr.cortados, 0)
+
+
+class FonteReconectavelTest(unittest.TestCase):
+    """Reconexão da câmera GXIVISION (sem câmera real: aberturas e leituras falsas)."""
+
+    class Relogio:
+        def __init__(self):
+            self.t = 0.0
+
+        def __call__(self):
+            return self.t
+
+    class Cap:
+        def __init__(self, quadros, log):
+            self.quadros = list(quadros)
+            self.log = log
+            self.liberada = False
+
+        def read(self):
+            self.log.append("read")
+            if not self.quadros:
+                return False, None
+            return True, self.quadros.pop(0)
+
+        def release(self):
+            self.liberada = True
+
+    def _jpeg(self, nome=b"a"):
+        import numpy as np
+
+        return np.frombuffer(b"\xff\xd8" + nome + b"\xff\xd9", np.uint8)
+
+    def test_reabre_depois_de_falhas_seguidas_e_conta_reconexao(self):
+        from pmz3d.estereo_gravacao import FonteReconectavel
+
+        relogio = self.Relogio()
+        caps = []
+        log = []
+
+        def abre(dispositivo):
+            # 1ª captura cai (só falha); a 2ª entrega quadros
+            cap = self.Cap([] if not caps else [self._jpeg(b"x")], log)
+            caps.append(cap)
+            return cap
+
+        f = FonteReconectavel(
+            "dev", relogio, abre=abre, falhas_ate_reabrir=3, espera_s=2, log=lambda m: None
+        )
+        self.assertIsNone(f())  # abre a 1ª (sem quadros): falha 1
+        self.assertIsNone(f())  # falha 2
+        self.assertIsNone(f())  # falha 3: fecha
+        self.assertTrue(caps[0].liberada)
+        self.assertIsNone(f())  # ainda dentro da espera de 2 s
+        relogio.t = 2.0
+        item = f()  # reabre e lê o quadro
+        self.assertIsNotNone(item)
+        self.assertEqual(len(caps), 2)
+        self.assertEqual(f.reconexoes, 1)
+
+    def test_falha_de_abertura_espera_e_tenta_de_novo(self):
+        from pmz3d.estereo_gravacao import FonteReconectavel
+
+        relogio = self.Relogio()
+        tentativas = []
+
+        def abre(dispositivo):
+            tentativas.append(relogio.t)
+            if len(tentativas) < 3:
+                raise OSError("sem câmera")
+            return self.Cap([self._jpeg()], [])
+
+        f = FonteReconectavel("dev", relogio, abre=abre, espera_s=5, log=lambda m: None)
+        self.assertIsNone(f())  # 1ª tentativa falha
+        self.assertIsNone(f())  # ainda na espera: nem tenta
+        self.assertEqual(len(tentativas), 1)
+        relogio.t = 5.0
+        self.assertIsNone(f())  # 2ª tentativa falha
+        relogio.t = 10.0
+        self.assertIsNotNone(f())  # 3ª tentativa abre e lê
+        self.assertEqual(tentativas, [0.0, 5.0, 10.0])
+        self.assertEqual(f.reconexoes, 0)  # a primeira abertura bem-sucedida não conta
+
+    def test_quadro_que_nao_e_jpeg_nao_reabre_a_camera(self):
+        import numpy as np
+
+        from pmz3d.estereo_gravacao import FonteReconectavel
+
+        aberturas = []
+        cru = np.frombuffer(b"\x00\x01", np.uint8)
+
+        def abre(dispositivo):
+            aberturas.append(1)
+            return self.Cap([cru, cru, self._jpeg()], [])
+
+        f = FonteReconectavel(
+            "dev", self.Relogio(), abre=abre, falhas_ate_reabrir=1, log=lambda m: None
+        )
+        self.assertIsNone(f())
+        self.assertIsNone(f())
+        self.assertIsNotNone(f())
+        self.assertEqual(f.rejeitados, 2)
+        self.assertEqual(len(aberturas), 1)

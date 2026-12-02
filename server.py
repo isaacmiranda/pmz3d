@@ -118,16 +118,12 @@ def inicia_estereo(cam):
     import time
 
     from pmz3d import config as cfg
-    from pmz3d.estereo_gravacao import FonteJpegBruto, GravacaoEstereo, abre_captura_v4l2, laco
+    from pmz3d.estereo_gravacao import FonteReconectavel, GravacaoEstereo, laco
 
     if not cfg.ESTEREO_HABILITADO:
         return None
-    try:
-        captura = abre_captura_v4l2(cfg.ESTEREO_DISPOSITIVO)
-    except OSError as erro:
-        print(f"estéreo: {erro}; gravação estéreo desligada", flush=True)
-        return None
-    fonte = FonteJpegBruto(captura, time.time)
+    # a fonte tenta abrir a câmera sozinha e reabre se ela cair: não desliga por falta no boot
+    fonte = FonteReconectavel(cfg.ESTEREO_DISPOSITIVO, time.time)
     gravacao = GravacaoEstereo(
         fonte, cam.gravador, limite_bytes=cfg.ESTEREO_LIMITE_PASSAGEM_MB * 1024 * 1024
     )
