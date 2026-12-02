@@ -108,6 +108,10 @@ ESTEREO_HABILITADO = False
 # caminho estável por nome (o número /dev/videoN muda quando a câmera reconecta)
 ESTEREO_DISPOSITIVO = "/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0"
 ESTEREO_PERIODO_S = 1.0 / 30  # período de leitura da fonte (30 fps)
+# exposição e ganho manuais (opcional). PADRÃO = automática (None): com 400/95 a câmera ficou quase preta
+# em teste limpo, e a automática, embora caia para ~15 fps, dá imagem usável. Não ligar sem testar a luz.
+ESTEREO_EXPOSICAO = None
+ESTEREO_GANHO = 34
 # orçamento por passagem, decidido 2026-12-02; quadros além disso são cortados
 ESTEREO_LIMITE_PASSAGEM_MB = 300
 
