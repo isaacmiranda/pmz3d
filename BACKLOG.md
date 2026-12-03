@@ -1,21 +1,29 @@
 # Backlog do PMZ3D
 
-Revisado em 2026-12-01, último commit `de7e7b5`, branch `trabalho/ciclo-sem-rfid` (PR #1 aberto contra `main`). Pi com esse código (deploy feito via `deploy/atualizar.sh`).
+Revisado em 2026-12-02, último commit `0c1eae4`, branch `trabalho/ciclo-sem-rfid` (PR #1 aberto contra `main`). Pi com esse código (deploy feito via `deploy/atualizar.sh`).
 
-## Retomada rápida
+## Retomada rápida (estado em 2026-12-02)
 
-- **Verificação:** `bash tools/verifica.sh` → 240 testes Python, teste JS e lint, todos passando.
-- **Cobertura:** 77% (medido em 2026-12-01 com `coverage` num venv fora do repositório).
-- **Pi (192.168.0.16):** servidor no ar com a câmera **desligada** por padrão; sensores **desligados** (`SENSORES_HABILITADOS = False`); gravação estéreo ligada ao servidor mas **desligada** (`ESTEREO_HABILITADO = False`). Código do Pi está em `c6e11a8`; `de7e7b5` ainda não foi publicado no Pi.
-- **GXIVISION no Pi (2026-12-02):** câmera USB (`1bcf:c001`, VNV). Caminho estável `/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0` (o `/dev/videoN` muda ao reconectar). Com MJPG + 2560x720 + `CONVERT_RGB=0`: 90 quadros JPEG válidos, 0 rejeitados, ~21 fps, ~530 kB por quadro. Fonte do Pi OK (`throttled=0x0`). Publicado no Pi (commit `a714a1d` + caminho estável). Ensaio ponta a ponta no Pi: gravação, índice, corte no limite e decodificação 2560×720 ✅. Gravação real a ~15 fps. Causa medida: a exposição automática da GXIVISION reduz o fps (leitura sozinha ~15 fps, CPU 3%; gravar no SD não muda o fps). Exposição manual testada e removida (não confiável; imagem quase preta). A captura usa exposição automática. A taxa de quadros é uma questão de luz: o teste de 15 fps foi no escuro. Falta: medir ao ar livre com `tools/mede_estereo.py` (ao sol e nublado), e reconexão automática da câmera.
-- **Próximo passo:** `ESTEREO_HABILITADO` continua `False`. Ligar no cartão SD (1,4 GB livres) enche o disco em ~4 passagens de 300 MB. Ligar depois de montar o SSD (C-5). Nesse meio tempo, medir o SSD com gravação estéreo.
-- **ToF resolvida (2026-12-02):** faltava o módulo `i2c-dev` (sem `/dev/i2c-10`, o SDK falha). Carregado com `modprobe i2c-dev` e persistido em `/etc/modules-load.d/i2c-dev.conf`. Baseline: ToF sozinha 30,1 fps, 0 perdidos.
-- **Ensaio simultâneo (2026-12-02): ToF 30,0 fps, 0 perdidos, mas o estéreo gravou 0 quadros.** A GXIVISION reenumerou 154 vezes desde o boot (`throttled=0x50000`: subtensão desde o boot). Com só a GXIVISION o `throttled` era 0x0. Suspeita forte: fonte insuficiente para ToF (3,5 W) + GXIVISION + Pi. Trocar a fonte (5 V / 3 A) e repetir o ensaio. Também: o log do ensaio não mostrou a falha de abertura do estéreo; investigar.
-- **Ensaio simultâneo, 2º (2026-12-02, após reconectar a GXIVISION):** estéreo gravou 471 quadros em 39,4 s (11,9 fps, 490 kB por quadro, índice e metadata conferem). ToF 30,0 fps, mas **252 quadros perdidos** (antes 0). Com `throttled=0x50000`, o estéreo e a ToF competem por CPU, USB e SD. Repetir após trocar a fonte.
-- **Visão da GXIVISION no painel (2026-12-02):** imagem reduzida 640x180 (`/api/estereo.jpg`), sob demanda: a câmera abre quando a página pede e fecha após 15 s sem pedidos (medido no Pi). Modo tempo real a 400 ms, resumo a 3 s. Com a gravação estéreo ligada, a visão reaproveita os quadros da gravação durante a passagem (não testado: depende da fonte nova).
-- **Câmera GXIVISION:** 9 desconexões USB desde o boot (4 no início da tarde). A fonte estéreo agora reabre a câmera sozinha (`FonteReconectavel`, testada com câmera falsa e 90 s no Pi sem queda). Falta testar a reabertura com queda real.
-- **Ensaio simultâneo:** `tools/ensaio_simultaneo.py` liga o estéreo só nessa execução (`--sem-estereo` para a linha de base). Pronto para rodar quando a ToF abrir.
-- **Não fazer sem autorização:** alterar `ideia.md` (arquivo do usuário, não rastreado); commitar `CLAUDE.md`.
+- **Verificação:** `bash tools/verifica.sh` → 257 testes Python, teste JS e lint, todos passando.
+- **Branch:** `trabalho/ciclo-sem-rfid`, último commit `0c1eae4`. Publicado no Pi com `deploy/atualizar.sh`.
+- **Pi (192.168.0.16):** servidor normal no ar, câmera ToF **desligada** por padrão, sensores **desligados**, gravação estéreo **desligada** (`ESTEREO_HABILITADO = False`). Visão da GXIVISION no painel: sob demanda, funciona.
+- **ToF:** funcionando desde 2026-12-02 (faltava o módulo `i2c-dev`, carregado e persistido). Linha de base: 30,1 fps, 0 perdidos.
+- **GXIVISION:** caminho estável `/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0`. Captura MJPG 2560×720 sem recodificação, 0 quadros rejeitados. Taxa depende da luz: ~15 fps no escuro, ~22 fps medidos em outro momento; ao sol ainda não medido. Exposição automática (a manual foi removida). Reconexão automática implementada, sem queda real testada.
+- **Ensaios simultâneos (ToF + GXIVISION):** 1º: estéreo sem quadros (câmera caindo). 2º: estéreo com 471 quadros, mas ToF com 252 perdidos. Causa provável: alimentação. Ver a seção de alimentação em `docs/hardware.md`.
+- **Decisão de alimentação (2026-12-02):** a ToF é alimentada pelos pinos de 5 V e GND do Raspberry. Ela puxa ~0,7 A (3,5 W) direto da entrada do Pi. Pedido: fonte oficial de 3 A para o conjunto, e para o campo, **fonte separada de 5 V para a ToF com GND comum**, isolando o 5 V da ToF do cabeçalho do Pi.
+- **Armazenamento:** `ESTEREO_HABILITADO` continua `False`. O cartão SD tem ~1,4 GB livres (enche em ~4 passagens de 300 MB). Ligar a gravação estéreo depende do SSD (C-5) e da fonte nova.
+- **Wi-Fi do Pi:** `AlertAlergo` e `pmz3d` cadastradas com autoconexão (além da rede atual `ACESSEWEB_LAN_323`). A troca automática entre redes ainda não foi testada.
+
+### Checklist para depois da troca de fonte
+1. Medir a tensão no pino 2 (5 V) e no pino 6 (GND) com a ToF ligada e a gravação rodando: mínimo ~4,8 V. Se cair, a fonte separada da ToF é necessária.
+2. `vcgencmd get_throttled` deve ficar em `0x0` durante o ensaio.
+3. Ensaio simultâneo com `tools/ensaio_simultaneo.py` e `--sem-estereo` antes (linha de base): comparar perdidos da ToF com e sem estéreo.
+4. Medir o estéreo ao sol e nublado com `tools/mede_estereo.py`.
+5. Só então decidir `ESTEREO_HABILITADO = True` (com SSD conectado ou ciente do limite do cartão SD).
+
+### Decisões que continuam abertas (pedem o usuário)
+- Economia do estéreo no modo PARADO (hoje só a ToF reduz a taxa).
+- Potência do RFID (D-C) e eixo da lente (D-B), ver seção 1.
 
 **Status:** ✅ feito e testado na VM · 🟡 feito em parte · ⏳ depende do Raspberry · 🔧 depende de hardware · 🧑 depende de decisão ou de você · ⬜ não iniciado
 

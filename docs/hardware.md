@@ -22,11 +22,29 @@ ainda deve ser confirmada com `v4l2-ctl` (Q2).
 SSD USB quando montado e gravável (`/dev/sdX`); sem SSD, grava no cartão SD. Um SSD montado só
 como leitura cai para o cartão. Ver `pmz3d/armazenamento.py` e `--out auto` (padrão do `iniciar.sh`).
 
-## Alimentação (pendência do Pi)
+## Alimentação
 
-Em 2026-12-01 o Pi acusava subtensão ativa (`vcgencmd get_throttled` = `0x50005`), com 18
-reinícios da câmera no log. Suspeita principal: fonte insuficiente para câmera e periféricos USB.
-Confirmar com fonte oficial de 5 V / 2,5 A ou mais e cabo curto.
+**Ligação medida e relatada pelo usuário (2026-12-02):** a Arducam ToF recebe energia por um cabo
+ligado aos pinos de 5 V e GND do cabeçalho do Raspberry. Não há regulador entre esse pino e a
+entrada de energia do Pi: a corrente da ToF (3,5 W, ~0,7 A a 5 V) passa pelo mesmo caminho que
+alimenta o Pi e pelo cabo da fonte.
+
+**Sintomas medidos:**
+- 2026-12-01: `vcgencmd get_throttled` = `0x50005` (subtensão ativa), com quedas da câmera no log.
+- 2026-12-02, com ToF e GXIVISION juntas: `throttled = 0x50000` (subtensão desde o boot), a
+  GXIVISION reenumerou 154 vezes, e a ToF perdeu 252 quadros numa gravação com estéreo.
+- Só a GXIVISION, sem a ToF ligada: `throttled = 0x0`. A subtensão aparece com a ToF ligada.
+
+**Decisão (2026-12-02):**
+1. Fonte oficial de 5 V / 3 A para o conjunto, com cabo curto e grosso.
+2. Para o campo: **fonte separada de 5 V só para a ToF**, com GND em comum com o Raspberry.
+   O 5 V da ToF sai do cabeçalho do Pi (não se liga duas fontes de 5 V no mesmo ponto).
+
+**Teste de aceitação antes de gravar em campo:**
+- Tensão no pino 2 (5 V) e pino 6 (GND), com a ToF ligada e a gravação rodando: ≥ 4,8 V (medir
+  com multímetro, o Pi não expõe esse trilho por software).
+- `vcgencmd get_throttled` = `0x0` durante o ensaio.
+- Ensaio simultâneo: perdidos da ToF iguais aos da linha de base (`--sem-estereo`).
 
 ## Exigência: funcionar sem RFID
 
@@ -77,9 +95,13 @@ Pontos que mudam o projeto:
 - **Modo gatilho por GPIO:** o leitor tem entradas/saídas GPIO (comandos N6–N9), mas a biblioteca
   os marca como não testados. Ainda não implementado.
 
-## Estéreo GXIVISION: captura do JPEG bruto (a verificar)
+## Estéreo GXIVISION: captura do JPEG bruto (verificado)
 
-O formato de gravação (B) copia os bytes JPEG que a câmera entrega, sem recodificar. Com o
-`cv2.VideoCapture` padrão, o OpenCV decodifica o MJPEG para BGR, e isso perde esse benefício.
-Na bancada, testar `CAP_PROP_CONVERT_RGB = 0` e confirmar se o retorno é o JPEG bruto. Se não for,
-ler o dispositivo direto (V4L2) ou recodificar a 95 e registrar isso no manifesto.
+O formato de gravação (B) copia os bytes JPEG que a câmera entrega, sem recodificar. Verificado no
+Pi em 2026-12-02:
+- Sem pedir MJPG, o OpenCV entrega pixels crus (480×640×2), e não JPEG.
+- Pedindo MJPG e 2560×720 com `CAP_PROP_CONVERT_RGB = 0`: 90 quadros JPEG válidos, 0 rejeitados,
+  ~530 kB por quadro.
+- Dispositivo estável: `/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0` (o número `/dev/videoN`
+  muda quando a câmera reconecta).
+- A exposição é automática. Medido: a câmera reduz o fps quando a luz cai (~15 fps no escuro).
