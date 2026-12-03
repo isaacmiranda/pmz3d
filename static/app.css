@@ -42,7 +42,11 @@
   }
   .tab.ativo { background: var(--azul); color: #fff; border-color: var(--azul); }
 
-  .imgwrap { position: relative; line-height: 0; }
+  .imgwrap { position: relative; line-height: 0; min-height: 200px; }
+  .sem-imagem { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.4; padding: 16px; border-radius: 6px; border: 1px dashed #3a3b36; background: #0c0d0c; color: #a3a39b; font-size: 14px; }
+  .sem-imagem[hidden] { display: none; }
+  .sem-imagem b { color: #e8e8e2; font-size: 15px; }
+  .tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   #prev { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; image-rendering: pixelated; cursor: crosshair; }
   .marca { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; }
   .marca::before, .marca::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 0 1px #000; }
@@ -143,3 +147,8 @@ fieldset.vista-ctrl legend { font-size: .8rem; color: var(--sub); padding: 0 6px
 .subtitulo + .alertas li.ok { color: var(--verde); }
 .resumo-ses { color: var(--sub); font-size: .9rem; margin: -4px 0 12px; }
 .pill.err { font-weight: 600; }
+.estereo { position: relative; margin: 12px 0; }
+.estereo figcaption { font-size: .85rem; color: var(--sub); margin-bottom: 6px; }
+.estereo img { display: block; width: 100%; max-width: 640px; aspect-ratio: 640 / 180; object-fit: contain; border-radius: 6px; background: #0c0d0c; }
+.estereo img[hidden] { display: none; }
+.estereo .sem-imagem { position: relative; aspect-ratio: 640 / 180; max-width: 640px; }

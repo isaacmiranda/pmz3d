@@ -6,8 +6,8 @@
 const CHAVE = "pmz3d.modoExibicao";
 
 export const MODOS = {
-  real: { status: 1000, sessoes: 4000, nuvem: 500, imagem: 0, video: true },
-  resumo: { status: 5000, sessoes: 15000, nuvem: 5000, imagem: 5000, video: false },
+  real: { status: 1000, sessoes: 4000, nuvem: 500, imagem: 0, estereo: 400, video: true },
+  resumo: { status: 5000, sessoes: 15000, nuvem: 5000, imagem: 5000, estereo: 3000, video: false },
 };
 
 let modo = "real";
@@ -37,9 +37,13 @@ export function definirModo(novo) {
   }
 }
 
+/** Câmera ligada? Enquanto não estiver, a imagem não é pedida (evita quadro quebrado). */
+export const estadoImagem = { ligada: false };
+
 /** Define a imagem da pré-visualização: vídeo no tempo real, uma foto no resumo. */
 export function imagemAtual(ativa3d) {
   if (ativa3d) return;
+  if (!estadoImagem.ligada) return;
   const img = document.getElementById("prev");
   const t = Date.now();
   if (MODOS[modo].video) {
@@ -83,4 +87,5 @@ export function iniciarAtualizacoes(acoes) {
     setInterval(acoes.nuvem, cfg.nuvem),
   ];
   if (cfg.imagem > 0) temporizadores.push(setInterval(acoes.imagem, cfg.imagem));
+  if (cfg.estereo > 0 && acoes.estereo) temporizadores.push(setInterval(acoes.estereo, cfg.estereo));
 }

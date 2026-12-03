@@ -4,7 +4,7 @@ Sistema de aquisição do projeto **PMZ3D** (Plataforma para Monitoramento Zoot�
 
 Para o contexto científico e os requisitos, veja o documento de ideia (`ideia.md`).
 
-> **Estado:** M1 (aquisição). Testado com a câmera ToF no Raspberry Pi 3 B. Ainda não há gravações de animais reais, e a unidade da profundidade, a calibração de escala e os limiares do modo PARADO estão pendentes. Veja [Limitações conhecidas](#limitações-conhecidas).
+> **Estado:** M1 (aquisição). Testado com a câmera ToF no Raspberry Pi 3 B. Os sensores (LiDAR, radar, RFID) e a câmera estéreo estão implementados e testados na VM, mas ainda não estão conectados ao Pi. Ainda não há gravações de animais reais, e a unidade da profundidade, a calibração de escala e os limiares do modo PARADO estão pendentes. Veja [Limitações conhecidas](#limitações-conhecidas) e `BACKLOG.md`.
 
 ## Sumário
 
@@ -41,7 +41,7 @@ A câmera roda num processo próprio. Isso é necessário porque o SDK segura o 
 | Arducam ToF (240 × 180, CSI) | Usada. Alcance de 4 m (ou 2 m com `--range 2000`). |
 | Cartão SD | Usado nos testes. Insuficiente para a gravação contínua prevista; ver [Desempenho medido](#desempenho-medido). |
 | SSD USB 3.0 | Previsto para o M1; ainda não testado. |
-| GXIVISION (estéreo), radar, LiDAR, RFID | Previstos; ainda não integrados. |
+| GXIVISION (estéreo), radar, LiDAR, RFID | Protocolos e gravação prontos e testados na VM; ainda não integrados à câmera e aos sensores. |
 
 ## Estrutura do repositório
 
@@ -246,6 +246,69 @@ python3 tools/calibra_objeto.py --largura 42 --altura 28 --distancia 280 [--serv
 ```
 
 Estima a unidade da profundidade (esperado 1,0 para mm), a distância focal efetiva em cada eixo e a razão fx/fy. Na página, o mesmo cálculo está no bloco "Calibração", e a área do objeto pode ser desenhada na imagem.
+
+## Módulos novos (sem hardware)
+
+Estes módulos são funções puras, testadas sem câmera. Ainda não estão ligados ao servidor, porque
+dependem de sensores que não foram integrados:
+
+- `pmz3d/ciclo.py`: modos PRONTO e ECONOMIA LEVE, leitura RFID anexada à passagem, fila e fronteira
+  entre animais (ideia.md, 8.1A). `campos_para_manifesto` gera os campos para o `metadata.json`.
+- `pmz3d/energia.py`: monitor de bateria (corte em 10,8 V por 60 s) e cálculos de autonomia (8.7).
+- `pmz3d/pesagem.py`: importa a pesagem manual (`id_animal,data,hora,peso_kg,responsavel`) e associa
+  às passagens por EID ou por horário (8.4). `tools/passagens.py indice -p` ainda associa só por EID.
+- `pmz3d/rfid.py`: trava que impede ligar o leitor sem antena declarada (S-1).
+- `pmz3d/desligamento.py`: encerramento seguro das gravações (parada, fechamento, escrita, compactação).
+- `deploy/rotaciona_log.sh`: gira o `servidor.log` (usado por `deploy/iniciar.sh`).
+- `docs/api_passagem.schema.json`: esquema JSON da passagem para integração (P-7, rascunho).
+- `docs/seguranca.md`: notas de segurança dos emissores ópticos e RF.
+- `pmz3d/lidar.py`: decodificador do LiDAR TOFSense (quadro de 16 bytes, 921600 baud) e
+  classificação em piso ou animal, que gera os eventos do ciclo.
+- `pmz3d/fm50x.py`: protocolo do leitor RFID FM-503 (ASCII, CRC GENIBUS, região 915–928 MHz).
+  Não liga sem antena declarada. Ver `docs/hardware.md` para os pontos de atenção.
+- `pmz3d/sensores.py`: liga radar, LiDAR e RFID ao ciclo do lote, com threads leitoras e uma
+  consumidora. Desligado por padrão (`SENSORES_HABILITADOS`): com a opção ligada, o gatilho visual
+  é desligado, porque os dois abririam passagens em paralelo.
+- `pmz3d/estereo.py`: captura da GXIVISION (2560×720, lentes lado a lado) e conferência da
+  defasagem entre as lentes (A-7). Ver `docs/estereo.md` para o fluxo completo.
+- `pmz3d/estereo_arquivo.py` e `pmz3d/estereo_gravacao.py`: gravação dos quadros estéreo em um
+  arquivo por passagem (JPEG sem recodificar, índice recuperável). Ainda não ligado à câmera.
+- `tools/estereo.py`: extrai os quadros por lente (PNG ou JPEG); MP4 só com ffmpeg no PC.
+- `tools/calibra_estereo.py`: calibração do par com o tabuleiro 9×6.
+- `pmz3d/saude.py`: alerta quando um sensor ligado fica sem dados (aparece no painel).
+- `tools/sondagem.py`: lê um sensor isolado na bancada, sem o servidor.
+- `pmz3d/radar.py`: relatório do radar HLK-LD2450 (30 bytes, 256000 baud), comandos de
+  configuração e alvo no corredor. A convenção de sinal está em `docs/hardware.md`.
+- `pmz3d/lote.py` e `pmz3d/simulador.py`: liga o ciclo aos registros de gravação e testa
+  cenários do campo com eventos simulados (inclusive sem brinco).
+- `pmz3d/adc.py` e `pmz3d/bateria.py`: leitura da bateria pelo ADS1115 (I2C) e monitor em segundo
+  plano. Desligado até o divisor resistivo ser montado (`BATERIA_ADC_HABILITADA`).
+- `pmz3d/esquema.py`: registros da passagem no formato do esquema JSON, na rota `/api/passagens`.
+- `pmz3d/armazenamento.py`: escolhe o SSD USB, com cartão SD de reserva (`--out auto`).
+- `pmz3d/conferencia.py`: cartão da página para o operador conferir a pesagem por horário (`/api/conferencia`).
+- `tools/pesagem.py`: índice, relatório e conferência da pesagem manual (`docs/operador.md`).
+- `deploy/atualizar.sh`: publica a versão no Pi, sem parar gravação em curso.
+
+Bancada: `tools/sondagem.py` (testa cada sensor sozinho) e `docs/bancada.md` (roteiro).
+Documentação:
+
+- `docs/operador.md`: manual de quem opera a coleta.
+- `docs/bancada.md`: roteiro de testes dos sensores e da câmera estéreo, na bancada.
+- `docs/estereo.md`: fluxo da câmera estéreo, da captura ao treino.
+- `docs/hardware.md`: sensores, protocolos e pontos de atenção.
+- `docs/dimensionamento_ssd.md`: tamanho do SSD para uma e duas sessões.
+- `docs/ata_decisoes.md`: decisões de campo tomadas em 2026-12-01.
+- `docs/seguranca.md`: emissores ópticos e radiofrequência.
+- `BACKLOG.md`: status de cada item, com retomada rápida no topo.
+
+Versões observadas no Pi: `deploy/versoes-pi.txt`.
+
+## Verificação antes de commitar
+
+    bash tools/verifica.sh
+
+Roda os testes Python, o teste dos módulos JS e o lint (ruff). Sai com código diferente de zero se
+algo falhar.
 
 ## Testes
 

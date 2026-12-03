@@ -1,6 +1,6 @@
 // Estado da câmera, cabeçalho, passos da presença, sessões e ações de gravação.
-import { mostraGravacao, mostraOperacao, mostraSemGravacao } from "./operacao.js";
-import { modoAtual } from "./modo.js";
+import { estadoBotoesCamera, mostraGravacao, mostraOperacao, mostraSemGravacao } from "./operacao.js";
+import { estadoImagem, modoAtual } from "./modo.js";
 import { $ } from "./util.js";
 
 /** Idade do último quadro acima da qual a câmera é considerada parada (s). */
@@ -58,6 +58,20 @@ function atualizaCabecalho(s) {
       (g.modo_gravacao === "PARADO" ? "taxa reduzida" : "taxa cheia"));
   } else {
     pill("p-gravacao", "", "não está gravando");
+  }
+}
+
+/** Câmera desligada por padrão: sem ela, captura, calibração e gatilho ficam bloqueados. */
+function atualizaCamera(ligada, gravando) {
+  $("cam").textContent = ligada ? "Desligar câmera" : "Ligar câmera";
+  $("cam").disabled = false;
+  $("cam-estado").textContent = ligada
+    ? "ligada: captura liberada."
+    : "desligada: ligue para liberar foto, gravação e calibração.";
+  estadoImagem.ligada = ligada;
+  $("prev-vazio").hidden = ligada;
+  for (const [id, desabilitado] of Object.entries(estadoBotoesCamera(ligada, gravando))) {
+    $(id).disabled = desabilitado;
   }
 }
 
@@ -122,9 +136,7 @@ export async function atualizaStatus() {
     } else {
       mostraSemGravacao();
     }
-    $("ini").disabled = !!g;
-    $("foto").disabled = !!g;
-    $("par").disabled = !g || g.parando;
+    atualizaCamera(!!(s.camera && s.camera.ligada), g);
     mostraOperacao(s);
   } catch (e) {
     pill("p-con", "err", "sem conexão com o Raspberry");
@@ -217,7 +229,11 @@ export async function atualizaSessoes() {
     corpo.append(tr);
   }
   tabela.append(corpo);
-  box.append(tabela);
+  // rolagem horizontal no celular: a tabela não empurra a página para o lado
+  const rolagem = document.createElement("div");
+  rolagem.className = "tabela-rolagem";
+  rolagem.append(tabela);
+  box.append(rolagem);
 }
 
 export async function acao(url, texto) {
@@ -238,3 +254,12 @@ export async function acao(url, texto) {
 $("foto").onclick = () => acao("/api/foto", "Foto salva");
 $("ini").onclick = () => acao("/api/gravar/iniciar", "Gravação iniciada");
 $("par").onclick = () => acao("/api/gravar/parar", "Parando gravação");
+
+// ---------- energia da câmera ----------
+$("cam").onclick = () => {
+  const ligar = $("cam").textContent.startsWith("Ligar");
+  $("cam").disabled = true;
+  if (ligar) msg("Ligando a câmera… pode levar até 45 s.");
+  acao(ligar ? "/api/camera/ligar" : "/api/camera/desligar",
+       ligar ? "Câmera ligada" : "Câmera desligada");
+};

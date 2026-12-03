@@ -12,6 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from . import conferencia, esquema
 from .config import RAIZ
 from .imagem import validar_vista
 
@@ -31,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
 
     cam = None
     pagina = b""
+    visao = None  # VisaoEstereo da GXIVISION, definida antes de servir
 
     def log_message(self, fmt, *args):  # sem log de cada requisição
         pass
@@ -73,8 +75,13 @@ class Handler(BaseHTTPRequestHandler):
             "/api/nuvem": lambda: self._nuvem(q),
             "/api/legenda.png": lambda: self._envia(self.cam.legend_png, "image/png"),
             "/api/instantaneo.jpg": self._instantaneo,
+            "/api/estereo.jpg": self._estereo_jpg,
             "/api/calibracao": lambda: self._json(self.cam.ultima_calibracao()),
             "/api/calibracao/comparacao": lambda: self._comparacao(q),
+            "/api/passagens": lambda: self._json(esquema.lista(self.cam.gravador.out_dir)),
+            "/api/conferencia": lambda: self._json(
+                conferencia.pendentes(self.cam.gravador.out_dir)
+            ),
         }
         if caminho in rotas:
             return rotas[caminho]()
@@ -98,9 +105,18 @@ class Handler(BaseHTTPRequestHandler):
         self._envia(self.pagina, "text/html; charset=utf-8")
 
     def _instantaneo(self):
+        if not self.cam.ligada:
+            return self._erro("câmera desligada: ligue a câmera primeiro", 409)
         jpg = self.cam.instantaneo_jpg()
         if jpg is None:
             return self._erro("ainda sem quadro", 503)
+        self._envia(jpg, "image/jpeg")
+
+    def _estereo_jpg(self):
+        """Visão reduzida da GXIVISION (640x180). Só lê a câmera enquanto a página pede."""
+        jpg = self.visao.jpeg() if self.visao is not None else None
+        if jpg is None:
+            return self._erro("ainda sem quadro da GXIVISION", 503)
         self._envia(jpg, "image/jpeg")
 
     def _ponto(self, q):
@@ -138,6 +154,8 @@ class Handler(BaseHTTPRequestHandler):
     def _stream(self):
         """Pré-visualização MJPEG. Só é gerada enquanto há um navegador pedindo."""
         cam = self.cam
+        if not cam.ligada:
+            return self._erro("câmera desligada: ligue a câmera primeiro", 409)
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-cache")
@@ -206,6 +224,9 @@ class Handler(BaseHTTPRequestHandler):
                 ),
                 "/api/gravar/iniciar": lambda: self._json({"sessao": self.cam.start()}),
                 "/api/gravar/parar": lambda: self._json({"sessao": self.cam.stop()}),
+                "/api/camera/ligar": self._camera_ligar,
+                "/api/conferencia": lambda: self._conferencia(q),
+                "/api/camera/desligar": self._camera_desligar,
                 "/api/referencia": self._referencia,
                 "/api/gatilho": lambda: self._gatilho(q),
                 "/api/config": lambda: self._config(q),
@@ -216,6 +237,23 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self._erro(str(e), 409)
         self.send_error(404)
+
+    def _conferencia(self, q):
+        try:
+            res = conferencia.confirma(
+                self.cam.gravador.out_dir, q.get("passagem", [""])[0], q.get("por", [""])[0]
+            )
+        except ValueError as e:
+            return self._erro(str(e), 400)
+        self._json(res)
+
+    def _camera_ligar(self):
+        self.cam.ligar()
+        self._json({"ligada": self.cam.ligada})
+
+    def _camera_desligar(self):
+        self.cam.desligar()
+        self._json({"ligada": self.cam.ligada})
 
     def _referencia(self):
         self.cam.referencia()

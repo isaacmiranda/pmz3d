@@ -81,7 +81,7 @@ def carregar(pasta):
     return meta, prof, conf
 
 
-def _linha_indice(pasta, meta, pesos):
+def _linha_indice(pasta, meta, assoc, raiz):
     if meta.get("evento"):  # formato novo
         ev, cap = meta["evento"], meta["captura"]
         id_animal, origem = ev["id_animal"], ev["origem_gatilho"]
@@ -90,26 +90,20 @@ def _linha_indice(pasta, meta, pesos):
         id_animal, origem = "UNKNOWN", "DESCONHECIDA"
         inicio, quadros = meta.get("iniciada"), meta.get("quadros")
         perdidos = meta.get("quadros_perdidos")
-    peso = pesos.get(id_animal) if id_animal != "UNKNOWN" else None
+    nome = os.path.relpath(pasta, raiz)  # relativo à raiz das capturas, o mesmo nome da associação
+    a = assoc.get(nome, {})
+    peso = a.get("peso_kg")
     return {
-        "pasta": os.path.relpath(pasta),
+        "pasta": nome,
         "inicio": inicio,
         "id_animal": id_animal,
         "origem_gatilho": origem,
         "quadros": quadros,
         "quadros_perdidos": perdidos,
         "peso_kg": "" if peso is None else peso,
-        "associacao": "" if peso is None else "rfid",
+        "associacao": a.get("metodo") or "",
+        "conferido_por": a.get("conferido_por") or "",
     }
-
-
-def ler_pesagens(caminho):
-    """Pesagens por id_animal. Colunas: id_animal,data,hora,peso_kg,responsavel."""
-    pesos = {}
-    with open(caminho, encoding="utf-8", newline="") as f:
-        for r in csv.DictReader(f):
-            pesos[r["id_animal"]] = float(r["peso_kg"].replace(",", "."))
-    return pesos
 
 
 def cmd_listar(a):
@@ -118,9 +112,31 @@ def cmd_listar(a):
         print(f"{os.path.relpath(pasta, a.raiz)}\tquadros={q}")
 
 
+def associacoes(raiz, caminho_pesagens):
+    """Pesagem de cada passagem: por brinco (eid) ou por horário, com o operador que conferiu."""
+    from pmz3d.pesagem import conferencias_ler, indice, le_csv, passagem_de_manifesto
+
+    ps = [
+        (os.path.relpath(p, raiz), passagem_de_manifesto(os.path.relpath(p, raiz), m))
+        for p, m in passagens(raiz)
+    ]
+    pesagens = le_csv(caminho_pesagens)
+    conf = conferencias_ler(os.path.join(raiz, "conferencias_pesagem.json"))
+    linhas = indice(pesagens, [x for _, x in ps], conf)
+    return {
+        linha["passagem"]: {
+            "peso_kg": linha["peso_kg"],
+            "metodo": linha["metodo"],
+            "conferido_por": linha.get("conferido_por"),
+        }
+        for linha in linhas
+        if linha["passagem"]
+    }
+
+
 def cmd_indice(a):
-    pesos = ler_pesagens(a.pesagens) if a.pesagens else {}
-    linhas = [_linha_indice(p, m, pesos) for p, m in passagens(a.raiz)]
+    assoc = associacoes(a.raiz, a.pesagens) if a.pesagens else {}
+    linhas = [_linha_indice(p, m, assoc, a.raiz) for p, m in passagens(a.raiz)]
     campos = [
         "pasta",
         "inicio",
@@ -130,6 +146,7 @@ def cmd_indice(a):
         "quadros_perdidos",
         "peso_kg",
         "associacao",
+        "conferido_por",
     ]
     with open(a.saida, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=campos)

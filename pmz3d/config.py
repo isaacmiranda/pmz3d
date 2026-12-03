@@ -80,3 +80,89 @@ CAMERA_SEM_QUADRO_S = 3.0  # sem quadro há mais que isto: câmera parada
 # ---------- compactação ----------
 
 COMPACT_BLOCO = 1 << 20  # bloco de leitura/escrita da compactação (1 MB)
+
+# ---------- ciclo do lote (documento de ideia, 8.1A; valores PROPOSTOS) ----------
+
+T_INATIVO_S = 120.0  # s sem atividade (radar/LiDAR/RFID) para entrar em ECONOMIA LEVE
+DEBOUNCE_EPC_S = 4.0  # o mesmo EPC não abre nova passagem dentro desta janela (3–5 s)
+
+# ---------- energia (documento de ideia, 8.7; valores PROPOSTOS) ----------
+
+BATERIA_CORTE_V = 10.8  # abaixo disto por tempo prolongado: suspende capturas e desliga
+BATERIA_CORTE_S = 60.0  # tempo abaixo do corte antes de agir (evita desligar por pico)
+
+# ---------- pesagem manual (documento de ideia, 8.4; formato PROPOSTO) ----------
+
+PESAGEM_JANELA_S = 24 * 3600.0  # diferença máxima passagem x pesagem (aberto: mesmo dia)
+SAIDA_CICLO_S = 5.0  # s sem alvo nem leitura para considerar que o animal saiu (decidido: 5 s)
+
+# ---------- armazenamento e antena (decisões do usuário, 2026-12-01) ----------
+
+DESTINO_SSD_SUBPASTA = "tof_capturas"  # pasta criada dentro do SSD montado
+RFID_ANTENA_GANHO_DBI = 5.0  # ganho da antena do FM-503 (dBi), decidido pelo usuário
+
+# ---------- gravação estéreo (GXIVISION) ----------
+
+# grava o par estéreo nas passagens; desligado até validar o JPEG bruto (docs/estereo.md)
+ESTEREO_HABILITADO = False
+# caminho estável por nome (o número /dev/videoN muda quando a câmera reconecta)
+ESTEREO_DISPOSITIVO = "/dev/v4l/by-id/usb-VNV_USB_Camera-video-index0"
+ESTEREO_PERIODO_S = 1.0 / 30  # período de leitura da fonte (30 fps)
+# orçamento por passagem, decidido 2026-12-02; quadros além disso são cortados
+ESTEREO_LIMITE_PASSAGEM_MB = 300
+
+# ---------- LiDAR TOFSense (protocolo do pacote Waveshare TOF_Laser_Range_Sensor_demo) ----------
+
+LIDAR_BAUD = 921600  # UART do exemplo de Raspberry Pi
+LIDAR_PISO_MM = 3300  # distância esperada até o piso (montagem a 3,30 m, decidido)
+LIDAR_TOLERANCIA_MM = 150  # PROPOSTO: menos que isto do piso conta como piso visível
+
+# ---------- bateria por ADC (ADS1115 via I2C; decisão: sem Arduino no M1) ----------
+
+BATERIA_ADC_HABILITADA = False  # ligar só quando o divisor resistivo estiver montado
+BATERIA_DIVISOR = 4.0  # PROPOSTO: tensão da bateria / tensão no ADC (ex.: 30 kΩ + 10 kΩ)
+ADS1115_ENDERECO = 0x48  # endereço I2C padrão (ADDR ao GND)
+GXIVISION_BASELINE_MM = 160  # linha de base da estéreo (decisão do usuário, 2026-12-01)
+BATERIA_DESLIGA_SO = (
+    False  # ao cortar por bateria baixa, também desliga o Raspberry (8.7); decidir antes de ligar
+)
+BATERIA_INTERVALO_S = 5.0  # período de leitura da bateria
+
+# ---------- radar HLK-LD2450 (protocolo da documentação do fabricante; ver pmz3d/radar.py) ----------
+
+RADAR_BAUD = 256000  # padrão do LD2450 (a biblioteca csRon usa o mesmo valor)
+RADAR_ALCANCE_MM = 8000  # alcance de detecção do sensor (especificação)
+RADAR_CORREDOR_MEIA_LARGURA_MM = 1000  # PROPOSTO: alvo com |x| acima disto fica fora do corredor
+
+# ---------- leitor RFID FM-50x (protocolo ASCII; ver pmz3d/fm50x.py) ----------
+
+RFID_REGIAO = (
+    "US"  # 915–928 MHz, como no projeto (código 01 do leitor; a biblioteca usa EU por padrão)
+)
+RFID_BAUD = 115200  # recomendado pelo datasheet; a biblioteca detecta o baud atual do leitor
+RFID_POTENCIA_DBM = 25  # PROPOSTO: potência de partida; confirmar com o limite de EIRP da Anatel
+
+# ---------- sensores no servidor (integração; desligada até os sensores estarem no Pi) ----------
+
+SENSORES_HABILITADOS = False  # liga o ciclo do lote alimentado por radar, LiDAR e RFID
+SENSOR_PORTA_LIDAR = "/dev/ttyS0"  # PROPOSTO: UART do Pi (confirmar na montagem)
+SENSOR_PORTA_RADAR = "/dev/ttyUSB0"  # PROPOSTO: adaptador USB-TTL do radar
+SENSOR_PORTA_RFID = "/dev/ttyACM0"  # PROPOSTO: leitor FM-503 (padrão da biblioteca)
+RFID_ANTENA = {"ganho_dbi": RFID_ANTENA_GANHO_DBI}
+
+# ---------- estéreo GXIVISION (USB, 2560x720, duas lentes lado a lado) ----------
+
+ESTEREO_LARGURA = 2560
+ESTEREO_ALTURA = 720
+ESTEREO_FPS = 30
+ESTEREO_DEFASAGEM_MAX_MS = 20.0  # A-7: defasagem máxima para parear os quadros das duas lentes
+
+# ---------- saúde dos sensores ----------
+
+SENSOR_SEM_DADOS_S = 10.0  # alerta quando um sensor ligado fica este tempo sem enviar dados
+ESTEREO_ARQ = "estereo.bin"  # quadros estéreo de uma passagem: registros JPEG com cabeçalho
+ESTEREO_INDICE = "estereo_indice.json"  # posições, instantes e tamanhos (pode ser refeito do .bin)
+TABULEIRO_CANTOS = (9, 6)  # cantos internos do tabuleiro de calibração GXIVISION (medido)
+PESAGEM_ARQUIVO = os.path.join(
+    RAIZ, "pesagens.csv"
+)  # CSV da pesagem manual (dado de entrada, não alterado)

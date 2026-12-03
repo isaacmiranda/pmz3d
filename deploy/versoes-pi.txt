@@ -1,0 +1,6 @@
+# Versões observadas no Raspberry Pi 3 B (2026-12-01), com /usr/bin/python3.
+# Não é um requirements.txt: numpy e opencv vêm do apt e não devem ser trocados por pip.
+python            3.13.5
+numpy             1.26.4   (apt: python3-numpy)
+opencv            4.10.0   (apt: python3-opencv)
+ArducamDepthCamera 0.1.24  sudo /usr/bin/python3 -m pip install --no-deps ArducamDepthCamera --break-system-packages
