@@ -201,7 +201,7 @@ class InicioEstereoTest(unittest.TestCase):
         antigo = cfg.ESTEREO_HABILITADO
         cfg.ESTEREO_HABILITADO = False
         try:
-            self.assertIsNone(server.inicia_estereo(object()))
+            self.assertIsNone(server.inicia_estereo(object(), None, None))
         finally:
             cfg.ESTEREO_HABILITADO = antigo
 

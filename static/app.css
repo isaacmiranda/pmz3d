@@ -147,3 +147,8 @@ fieldset.vista-ctrl legend { font-size: .8rem; color: var(--sub); padding: 0 6px
 .subtitulo + .alertas li.ok { color: var(--verde); }
 .resumo-ses { color: var(--sub); font-size: .9rem; margin: -4px 0 12px; }
 .pill.err { font-weight: 600; }
+.estereo { position: relative; margin: 12px 0; }
+.estereo figcaption { font-size: .85rem; color: var(--sub); margin-bottom: 6px; }
+.estereo img { display: block; width: 100%; max-width: 640px; aspect-ratio: 640 / 180; object-fit: contain; border-radius: 6px; background: #0c0d0c; }
+.estereo img[hidden] { display: none; }
+.estereo .sem-imagem { position: relative; aspect-ratio: 640 / 180; max-width: 640px; }

@@ -20,6 +20,7 @@ class GravacaoEstereo:
         self._escritor = None
         self.quadros = 0  # quadros gravados na passagem atual
         self.cortados = 0  # quadros descartados por estourar o orçamento da passagem atual
+        self.visao = None  # VisaoEstereo: recebe os quadros lidos, sem uma segunda leitura
 
     def passo(self):
         """Um ciclo: atualiza a passagem atual e grava o quadro disponível, se houver."""
@@ -36,6 +37,8 @@ class GravacaoEstereo:
         item = self.fonte()
         if item is not None:
             ts, jpg = item
+            if self.visao is not None:
+                self.visao.recebe(ts, jpg)
             if self._estoura(len(jpg)):
                 self.cortados += 1
                 rec["estereo_cortados"] = self.cortados
@@ -144,6 +147,14 @@ class FonteReconectavel:
             pass
         self.captura = None
         self._proxima_tentativa = self.relogio() + self.espera_s
+
+    def fecha(self):
+        if self.captura is not None:
+            try:
+                self.captura.release()
+            except Exception:  # noqa: BLE001 - a câmera pode já ter sumido do sistema
+                pass
+            self.captura = None
 
     def __call__(self):
         if not self._garante_aberta():

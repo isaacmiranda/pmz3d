@@ -32,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
 
     cam = None
     pagina = b""
+    visao = None  # VisaoEstereo da GXIVISION, definida antes de servir
 
     def log_message(self, fmt, *args):  # sem log de cada requisição
         pass
@@ -74,6 +75,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/nuvem": lambda: self._nuvem(q),
             "/api/legenda.png": lambda: self._envia(self.cam.legend_png, "image/png"),
             "/api/instantaneo.jpg": self._instantaneo,
+            "/api/estereo.jpg": self._estereo_jpg,
             "/api/calibracao": lambda: self._json(self.cam.ultima_calibracao()),
             "/api/calibracao/comparacao": lambda: self._comparacao(q),
             "/api/passagens": lambda: self._json(esquema.lista(self.cam.gravador.out_dir)),
@@ -108,6 +110,13 @@ class Handler(BaseHTTPRequestHandler):
         jpg = self.cam.instantaneo_jpg()
         if jpg is None:
             return self._erro("ainda sem quadro", 503)
+        self._envia(jpg, "image/jpeg")
+
+    def _estereo_jpg(self):
+        """Visão reduzida da GXIVISION (640x180). Só lê a câmera enquanto a página pede."""
+        jpg = self.visao.jpeg() if self.visao is not None else None
+        if jpg is None:
+            return self._erro("ainda sem quadro da GXIVISION", 503)
         self._envia(jpg, "image/jpeg")
 
     def _ponto(self, q):

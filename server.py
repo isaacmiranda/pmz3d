@@ -109,24 +109,39 @@ def inicia_sensores(cam):
     return servico
 
 
-def inicia_estereo(cam):
-    """Grava o par estéreo durante as passagens, se ESTEREO_HABILITADO estiver ligado.
-
-    Devolve (gravacao, parar, thread) para o encerramento, ou None quando desligado ou sem câmera.
-    """
-    import threading
+def monta_estereo(cam):
+    """Fonte compartilhada da GXIVISION e a visão para o operador (sem abrir a câmera ainda)."""
     import time
 
     from pmz3d import config as cfg
-    from pmz3d.estereo_gravacao import FonteReconectavel, GravacaoEstereo, laco
+    from pmz3d.estereo_gravacao import FonteReconectavel
+    from pmz3d.estereo_visao import FonteTravada, VisaoEstereo
+
+    # a fonte tenta abrir a câmera sozinha e reabre se ela cair: não desliga por falta no boot
+    fonte = FonteTravada(FonteReconectavel(cfg.ESTEREO_DISPOSITIVO, time.time))
+    visao = VisaoEstereo(
+        fonte,
+        passagem_aberta=lambda: cam.gravador.atual()[0] is not None,
+    )
+    return fonte, visao
+
+
+def inicia_estereo(cam, fonte, visao):
+    """Grava o par estéreo durante as passagens, se ESTEREO_HABILITADO estiver ligado.
+
+    Devolve (gravacao, parar, thread) para o encerramento, ou None quando desligado.
+    """
+    import threading
+
+    from pmz3d import config as cfg
+    from pmz3d.estereo_gravacao import GravacaoEstereo, laco
 
     if not cfg.ESTEREO_HABILITADO:
         return None
-    # a fonte tenta abrir a câmera sozinha e reabre se ela cair: não desliga por falta no boot
-    fonte = FonteReconectavel(cfg.ESTEREO_DISPOSITIVO, time.time)
     gravacao = GravacaoEstereo(
         fonte, cam.gravador, limite_bytes=cfg.ESTEREO_LIMITE_PASSAGEM_MB * 1024 * 1024
     )
+    gravacao.visao = visao
     parar = threading.Event()
     thread = threading.Thread(
         target=lambda: print(
@@ -145,8 +160,10 @@ def principal(argv=None):
     cam = TofCamera(args.range, resolve_destino(args.out), save_png=args.png)
     inicia_bateria(cam)
     inicia_sensores(cam)
-    estereo = inicia_estereo(cam)
+    fonte, visao = monta_estereo(cam)
+    estereo = inicia_estereo(cam, fonte, visao)
     Handler.cam = cam
+    Handler.visao = visao
     with open(os.path.join(RAIZ, "index.html"), "rb") as f:
         Handler.pagina = f.read()
 
@@ -163,6 +180,7 @@ def principal(argv=None):
             parar.set()
             thread.join(timeout=5)  # a thread termina o passo atual antes de fechar o arquivo
             gravacao.fecha()
+        fonte.fecha()
         cam.close()
 
 
